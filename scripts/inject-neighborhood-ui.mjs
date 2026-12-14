@@ -187,6 +187,7 @@ fs.writeFileSync(edgePath,screeningShell);
 
 fs.copyFileSync('ui/CandidateProfile.tsx','src/components/CandidateProfile.tsx');
 let researchUnified=fs.readFileSync(edgePath,'utf8');
-researchUnified=researchUnified.replace("{tab==='research'&&<Research onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='research'&&(new URLSearchParams(location.hash.split('?')[1]||'').get('legacy')==='1'?<Research onOpen={x=>{setProperty(x);setTab('property')}}/>:<InitialScreening research/>) }");
+researchUnified=researchUnified.replace("const [returnRoute,setReturnRoute]=useState('#/research');","const [returnRoute,setReturnRoute]=useState('#/research');\n  const [researchRoute,setResearchRoute]=useState(location.hash);\n  useEffect(()=>{const sync=()=>setResearchRoute(location.hash);window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[]);");
+researchUnified=researchUnified.replace("{tab==='research'&&<Research onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='research'&&(new URLSearchParams(researchRoute.split('?')[1]||'').get('legacy')==='1'?<Research onOpen={x=>{setProperty(x);setTab('property')}}/>:<InitialScreening research/>) }");
 if(!researchUnified.includes('<InitialScreening research/>'))throw Error('Unified research route mismatch');
 fs.writeFileSync(edgePath,researchUnified);
