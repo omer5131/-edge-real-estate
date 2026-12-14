@@ -216,3 +216,5 @@ fs.writeFileSync(edgePath,resilient);
  fs.copyFileSync('server/candidateScenario.ts','src/components/candidateScenario.ts');
  fs.copyFileSync('ui/CandidateFinancials.tsx','src/components/CandidateFinancials.tsx');
  fs.copyFileSync('ui/CandidateComparison.tsx','src/components/CandidateComparison.tsx');
+
+fs.copyFileSync('ui/InvestorPreferences.tsx','src/components/InvestorPreferences.tsx');
