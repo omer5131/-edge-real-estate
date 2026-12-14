@@ -27,6 +27,8 @@ export async function processYad2(deps:any={}) {
   const enabled=await db.query("SELECT to_regclass('public.edge_yad2_observations') AS ledger");
   if(enabled[0]?.ledger)report.inventoryProcessed=await projectInventoryDetails(db,limit);
   for(const market of ['sale','rent'])await (deps.projectLegacy??projectLegacy)(market);
+  const screening=await db.query("SELECT to_regprocedure('public.edge_capture_first_screening()') AS capture");
+  if(screening[0]?.capture){const [result]=await db.query('SELECT edge_capture_first_screening() AS inserted');report.firstScreened=Number(result?.inserted??0);}
  }catch{report.ok=false;report.errors++;report.error='Processing or downstream projection failed; saved records remain available';}
  finally{await lease.release();}return report;
 }
