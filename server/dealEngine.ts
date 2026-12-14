@@ -77,7 +77,7 @@ export function calculateDeal(a:DealAssumptions):DealOutputs{
   const total=purchase+acquisitionCosts;
   const loan=clamp(n(a.loanAmountNis),0,total);
   const rate=Math.max(0,n(a.annualInterestRatePct)),term=Math.max(0.01,n(a.loanTermYears,25));
-  const monthlyDebt=pmt(loan,rate,term),annualDebt=monthlyDebt*12;
+  const monthlyDebt=pmt(loan,rate,term),annualDebt=monthlyDebt*Math.min(12,Math.round(term*12));
   const monthlyRent=Math.max(0,n(a.expectedMonthlyRentNis)),vacancy=clamp(n(a.vacancyPct),0,100)/100;
   const effectiveRent=monthlyRent*12*(1-vacancy);
   const opEx=Math.max(0,n(a.annualMaintenanceNis))+Math.max(0,n(a.annualOtherOperatingNis));
@@ -92,14 +92,15 @@ export function calculateDeal(a:DealAssumptions):DealOutputs{
   const exitValue=a.exitPriceNis!=null&&Number.isFinite(Number(a.exitPriceNis))?Math.max(0,Number(a.exitPriceNis)):purchase*Math.pow(1+appreciation,exitYears);
   const saleCosts=exitValue*clamp(n(a.saleCostsPct),0,100)/100+Math.max(0,n(a.saleTaxNis));
   const loanBalance=balanceAfterMonths(loan,rate,term,exitYears*12);
-  const exitEquity=Math.max(0,exitValue-saleCosts-loanBalance);
+  const exitEquity=exitValue-saleCosts-loanBalance;
   const yearly=[-equity];
-  for(let y=1;y<=exitYears;y++)yearly.push(annualCash+(y===exitYears?exitEquity:0));
+  const paymentsInYear=(year:number)=>Math.max(0,Math.min(12,Math.round(term*12)-(year-1)*12));
+  for(let y=1;y<=exitYears;y++)yearly.push(noi-monthlyDebt*paymentsInYear(y)+(y===exitYears?exitEquity:0));
   const irrValue=irr(yearly);
-  const breakEvenRent=(annualDebt+opEx)/(12*Math.max(.0001,1-vacancy));
+  const breakEvenRent=vacancy>=1?null:(annualDebt+opEx)/(12*(1-vacancy));
   const target=n(a.targetAnnualReturnPct,8)/100;
   let maxPurchase:number|null=null;
-  if(monthlyRent>0&&target>-0.99){
+  if(monthlyRent>0&&target>-0.99&&a.exitPriceNis==null){
     let lo=0,hi=Math.max(purchase*3,1_000_000);
     const passes=(price:number)=>{
       const loanRatio=purchase>0?loan/purchase:0;
@@ -109,8 +110,8 @@ export function calculateDeal(a:DealAssumptions):DealOutputs{
       const cf=noi-md;
       const ev=price*Math.pow(1+appreciation,exitYears);
       const lb=balanceAfterMonths(assumedLoan,rate,term,exitYears*12);
-      const ee=Math.max(0,ev-ev*clamp(n(a.saleCostsPct),0,100)/100-Math.max(0,n(a.saleTaxNis))-lb);
-      const cfs=[-eq];for(let y=1;y<=exitYears;y++)cfs.push(cf+(y===exitYears?ee:0));
+      const ee=ev-ev*clamp(n(a.saleCostsPct),0,100)/100-Math.max(0,n(a.saleTaxNis))-lb;
+      const cfs=[-eq];for(let y=1;y<=exitYears;y++)cfs.push(noi-md/12*paymentsInYear(y)+(y===exitYears?ee:0));
       const r=irr(cfs);return r!=null&&r>=target;
     };
     while(passes(hi)&&hi<100_000_000)hi*=1.5;
@@ -132,9 +133,9 @@ export function calculateDeal(a:DealAssumptions):DealOutputs{
     projectedExitValueNis:Math.round(exitValue),
     loanBalanceAtExitNis:Math.round(loanBalance),
     projectedExitEquityNis:Math.round(exitEquity),
-    projectedProfitNis:Math.round(exitEquity+annualCash*exitYears-equity),
+    projectedProfitNis:Math.round(yearly.reduce((sum,flow)=>sum+flow,0)),
     irrPct:irrValue==null?null:Number((irrValue*100).toFixed(2)),
-    breakEvenMonthlyRentNis:Number.isFinite(breakEvenRent)?Math.round(breakEvenRent):null,
+    breakEvenMonthlyRentNis:breakEvenRent!=null&&Number.isFinite(breakEvenRent)?Math.round(breakEvenRent):null,
     maxPurchasePriceForTargetReturnNis:maxPurchase==null?null:Math.round(maxPurchase)
   };
 }
