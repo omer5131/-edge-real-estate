@@ -1,0 +1,27 @@
+import {useState} from 'react';
+import {candidateScenarios,type CandidateInputs} from './candidateScenario';
+type Key=keyof CandidateInputs;
+const sections:{title:string;fields:{key:Key;label:string;step?:number}[]}[]=[
+ {title:'רכישה והון עצמי',fields:[{key:'price',label:'מחיר רכישה (₪)'},{key:'equityPct',label:'הון עצמי ממחיר הנכס (%)',step:.1},{key:'purchaseTax',label:'מס רכישה (₪)'},{key:'otherCosts',label:'משפטי, תיווך ועלויות נוספות (₪)'},{key:'renovation',label:'שיפוץ (₪)'}]},
+ {title:'מימון והחזקה',fields:[{key:'interestPct',label:'ריבית שנתית קבועה לא צמודה (%)',step:.1},{key:'loanYears',label:'שנות הלוואה'},{key:'monthlyRent',label:'שכירות חודשית צפויה (₪)'},{key:'vacancyPct',label:'אי תפוסה / אי גבייה (%)',step:.1},{key:'annualOperating',label:'כל הוצאות החזקה ומס שכירות לשנה (₪)'}]},
+ {title:'יציאה',fields:[{key:'exitYears',label:'שנות החזקה'},{key:'appreciationPct',label:'שינוי מחיר שנתי משוער (%)',step:.1},{key:'saleCostPct',label:'עלויות מכירה (%)',step:.1},{key:'saleTax',label:'מס במכירה (₪)'}]}
+];
+const money=(v:any)=>v==null?'—':'₪'+Math.round(Number(v)).toLocaleString('he-IL');
+const pct=(v:any)=>v==null?'—':Number(v).toFixed(2)+'%';
+const names:Record<string,string>={stress:'לחץ',base:'בסיס',upside:'חיובי'};
+export default function CandidateFinancials({row,rent}:{row:any;rent:any}){
+ const [inputs,setInputs]=useState<Record<string,string>>({price:row.price==null?'':String(row.price)});
+ const [result,setResult]=useState<ReturnType<typeof candidateScenarios>|null>(null),[error,setError]=useState('');
+ const change=(k:Key,v:string)=>{setInputs(x=>({...x,[k]:v}));setResult(null);setError('')};
+ const example=()=>{setInputs({price:String(row.price??''),equityPct:'50',interestPct:'5',loanYears:'25',monthlyRent:'',vacancyPct:'5',annualOperating:'6000',purchaseTax:'',otherCosts:'20000',renovation:'50000',exitYears:'5',appreciationPct:'0',saleCostPct:'2',saleTax:''});setResult(null);setError('')};
+ const submit=()=>{try{setResult(candidateScenarios(inputs));setError('')}catch(e:any){const k=String(e.message).split(':')[1];const label=sections.flatMap(s=>s.fields).find(f=>f.key===k)?.label;setError('יש להשלים ערך תקין בשדה '+(label||'שנות הלוואה והחזקה'));setResult(null)}};
+ return <section className="candidate-finance"><h2>בדיקת כדאיות כלכלית</h2><p>סימולציה בלבד. מחיר המודעה שנקלט הוא נקודת פתיחה לא מאומתת. אין הנחת מס, ריבית או עליית ערך אוטומטית. ההנחות נשארות בדפדפן במהלך הבדיקה ואינן נשלחות לשרת.</p>
+ <div className="screening-notice"><div><strong>שכירויות להשוואה: {rent?.rent_sample_count??0}</strong><p>{rent?.median_rent==null?'אין חציון נתמך (לפחות 5 מודעות תואמות נדרשות).':money(rent.median_rent)+' לחודש · '+(rent.rent_pool==='verified_asking'?'מחירי בקשה שאומתו כפעילים':'מדגם גילוי לא מאומת')+' · לא חוזי שכירות.'}</p>{rent?.median_rent!=null&&<button type="button" onClick={()=>change('monthlyRent',String(rent.median_rent))}>השתמש בחציון כהנחת שכירות</button>}</div></div>
+ {rent?.examples?.length>0&&<details><summary>הצג מודעות שכירות דומות ({rent.examples.length})</summary><div className="table-wrap"><table><thead><tr><th>שכירות מבוקשת</th><th>מ״ר</th><th>חדרים</th><th>מקור</th></tr></thead><tbody>{rent.examples.map((r:any)=><tr key={r.id}><td>{money(r.price)}</td><td>{r.area_sqm}</td><td>{r.rooms}</td><td><a href={r.url} target="_blank" rel="noopener noreferrer">מודעה</a> · {r.verified_live?'אומתה':'לא אומתה'}</td></tr>)}</tbody></table></div></details>}
+ <button type="button" onClick={example}>טען הנחות להמחשה (לא נתוני שוק)</button><small>שכירות ומסים יישארו ריקים עד שתזין אותם. הזן 0 רק אם זו הנחה מכוונת.</small>
+ <form onSubmit={e=>{e.preventDefault();submit()}}>{sections.map(s=><fieldset key={s.title}><legend>{s.title}</legend><div className="finance-fields">{s.fields.map(f=><label key={f.key}>{f.label}<input type="number" inputMode="decimal" required step={f.step||1} value={inputs[f.key]??''} onChange={e=>change(f.key,e.target.value)}/></label>)}</div></fieldset>)}<button type="submit">חשב שלושה תרחישים</button></form>
+ {error&&<p role="alert">{error}</p>}
+ {result&&<><h3>תוצאות הסימולציה</h3><p>לחץ: ריבית +1.5 נק׳ אחוז, שכירות −10%, אי תפוסה +5 נק׳, שינוי מחיר −3 נק׳ ושיפוץ +20%. חיובי: ריבית −1 נק׳, שכירות +5%, שינוי מחיר +2 נק׳. אלה רגישויות שנבחרו להמחשה, לא תחזית.</p>
+ <div className="finance-results">{result.scenarios.map(s=>{const o=s.outputs;return <article key={s.name}><h3>{names[s.name]}</h3><small>ריבית {pct(s.assumptions.annualInterestRatePct)} · שכירות {money(s.assumptions.expectedMonthlyRentNis)} · שינוי שנתי {pct(s.assumptions.annualAppreciationPct)}</small><dl>{[['עלות רכישה כוללת',money(o.totalAcquisitionCostNis)],['הון נדרש כולל הוצאות',money(o.equityRequiredNis)],['החזר חודשי התחלתי',money(o.monthlyDebtServiceNis)],['תזרים חודשי ממוצע בשנה 1',money(o.monthlyCashFlowNis)],['תשואה ברוטו',pct(o.grossYieldPct)],['תשואה נטו לפני מימון',pct(o.netYieldPct)],['תשואה שנתית על ההון (תזרים)',pct(o.cashOnCashPct)],['IRR משוער',pct(o.irrPct)],['שכירות לאיזון',money(o.breakEvenMonthlyRentNis)],['מחיר יציאה משוער',money(o.projectedExitValueNis)],['יתרת הלוואה ביציאה',money(o.loanBalanceAtExitNis)],['הון נטו ביציאה (כולל חוסר)',money(o.projectedExitEquityNis)],['רווח / הפסד כולל',money(o.projectedProfitNis)]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></article>})}</div><small>{result.modelVersion} · ללא הצמדה, שינויי מס, אינפלציה או תזרים משתנה מעבר להנחות. אין ביסוס להנחת השבחה מהתחדשות עירונית ללא ראיות נפרדות.</small></>}
+ </section>
+}
