@@ -153,3 +153,11 @@ let workflowShell=fs.readFileSync(edgePath,'utf8');
 workflowShell=workflowShell.replace("setProperty(current=>current?.id===parts[1]?current:({id:parts[1],address:'טוען נכס…'} as any));setTabState('property');","const listingId=parts[1].split('?')[0];setProperty(current=>current?.id===listingId?current:({id:listingId,address:'טוען נכס…'} as any));setTabState('property');");
 workflowShell=workflowShell.replace("location.hash!=='#/property/'+property.id","!location.hash.startsWith('#/property/'+property.id)");
 fs.writeFileSync(edgePath,workflowShell);
+
+// Evidence-first opportunities page; preserve property navigation.
+fs.copyFileSync('ui/OpportunityRadar.tsx','src/components/OpportunityRadar.tsx');
+let radarShell=fs.readFileSync(edgePath,'utf8');
+const oldRadar="{tab==='opps'&&<Opportunities items={data.opportunities||[]} onOpen={x=>{setProperty(x);setTab('property')}}/>}";
+if(!radarShell.includes(oldRadar))throw Error('Opportunity page injection boundary missing');
+radarShell="import OpportunityRadar from './components/OpportunityRadar';\n"+radarShell.replace(oldRadar,"{tab==='opps'&&<OpportunityRadar onOpen={x=>{setProperty(x);setTab('property')}}/>}");
+fs.writeFileSync(edgePath,radarShell);

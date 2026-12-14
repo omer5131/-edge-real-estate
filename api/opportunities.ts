@@ -70,6 +70,18 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   }catch(e){return res.status(503).json({error:e instanceof Error?e.message:String(e)});}
  }
 
+ if(mode==='radar'){
+  try{
+   const [summary,items,queue,pending,health]=await Promise.all([
+    sql`SELECT opportunity_status,count(*)::int count FROM edge_deal_signals_v1 GROUP BY 1`,
+    sql`SELECT id::text,address,city,neighborhood,url,asking_price,sqm,rooms,floor,price_sqm,adjusted_value,discount_pct,score,comp_count,latest_comp_date,confidence,verified_renewal_projects,project_name,renewal_status,renewal_source,reduction_pct,days_on_market,last_seen_at,opportunity_status,quality_flags,manual_flag FROM edge_deal_signals_v1 WHERE system_flag OR manual_flag ORDER BY system_flag DESC,score DESC NULLS LAST,last_seen_at DESC,id LIMIT 100`,
+    sql`SELECT listing_id,payload->>'url' url,payload->>'address' address,payload->>'city' city,payload->>'neighborhood' neighborhood,payload->>'price' price,payload->>'rooms' rooms,payload->>'area_sqm' sqm,collected_at,reason FROM yad2_source_records WHERE market='sale' AND state='awaiting_detail' AND payload->>'city' IN ('חיפה','נתניה','פתח תקווה') AND (regexp_replace(coalesce(payload->>'neighborhood',''),'קריית|קרית','קרית','g') IN ('קרית שפרינצק','קרית אליעזר','קרית נורדאו','יוספטל')) ORDER BY collected_at DESC,listing_id LIMIT 30`,
+    sql`SELECT market,count(*)::int count,max(collected_at) latest FROM yad2_source_records WHERE state='awaiting_detail' GROUP BY 1`,
+    sql`SELECT source_id,health,health_reason,last_finished_at,canonical_rows FROM provider_health WHERE source_id IN ('yad2_sale','yad2_rent','urban_renewal_gov','over_deals') ORDER BY source_id`
+   ]);
+   res.setHeader('Cache-Control','no-store');return res.status(200).json({summary,items,queue,pending,health,generatedAt:new Date().toISOString(),model:'edge-evidence-v1'});
+  }catch(e){console.error('radar unavailable',e);return res.status(503).json({error:'radar_unavailable'});}
+ }
  if(mode==='research'){
   const q=String(req.query.q||'').trim(),city=String(req.query.city||'').trim(),area=String(req.query.area||'').trim();
   const minPrice=n(req.query.minPrice),maxPrice=n(req.query.maxPrice),minRooms=n(req.query.minRooms),maxRooms=n(req.query.maxRooms);
@@ -111,8 +123,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
       latest.asking_price_nis::float8,latest.area_sqm::float8,latest.rooms::float8,latest.floor::float8,
       latest.broker_name,latest.observed_at,
       CASE WHEN latest.area_sqm>0 THEN (latest.asking_price_nis/latest.area_sqm)::float8 END asking_pp_sqm,
-      sc.score::float8,sc.calculated_at score_at,sc.model_version,
-      (sc.entity_id IS NOT NULL) system_flag,
+      g.score::float8,g.observed_at score_at,g.model_version,
+      g.system_flag,
       (sub.id IS NOT NULL) manual_flag,sub.id subscription_id,sub.status subscription_status,sub.enrichment_level,sub.subscribed_at,
       (fa.id IS NOT NULL AND fa.is_active) followed_area,
       CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN floor(life.observed_span_days)::int END days_on_market,
@@ -120,12 +132,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
       life.snapshot_count,life.observed_span_days::float8,
       CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN sig.original_asking_price::float8 END original_asking_price,
       CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN sig.total_reduction_pct::float8 END total_reduction_pct,
-      coalesce(comps.comp_count,0)::int comp_count,comps.comp_pp_sqm::float8 comp_pp_sqm,comps.latest_comp_date,
-      CASE WHEN latest.area_sqm>0 AND comps.comp_pp_sqm>0 THEN (latest.area_sqm*comps.comp_pp_sqm)::float8 END estimated_value_nis,
-      CASE WHEN latest.area_sqm>0 AND comps.comp_pp_sqm>0 THEN
-       (100*(latest.area_sqm*comps.comp_pp_sqm-latest.asking_price_nis)/(latest.area_sqm*comps.comp_pp_sqm))::float8 END discount_pct,
-      CASE WHEN comps.comp_count>=20 THEN 'high' WHEN comps.comp_count>=8 THEN 'medium'
-       WHEN comps.comp_count>=3 THEN 'low' ELSE 'insufficient' END confidence,
+      g.comp_count,g.comp_pp_sqm,g.latest_comp_date,
+      CASE WHEN g.score IS NOT NULL THEN g.adjusted_value END estimated_value_nis,
+      CASE WHEN g.score IS NOT NULL THEN g.discount_pct END discount_pct,
+      g.confidence,g.opportunity_status,g.quality_flags,
       coalesce(renew.renewal_projects,0)::int renewal_projects,coalesce(renew.renewal_in_execution,0)::int renewal_in_execution,
       coalesce(plans.planning_plans,0)::int planning_plans
     FROM listings l
@@ -133,7 +143,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     LEFT JOIN latest ON latest.listing_id=l.id
     LEFT JOIN neighborhoods n ON n.id=l.neighborhood_id
     LEFT JOIN cities c ON c.id=l.city_id
-    LEFT JOIN score sc ON sc.entity_id=l.id
+    LEFT JOIN edge_deal_signals_v1 g ON g.id=l.id
     LEFT JOIN asset_subscriptions sub ON sub.entity_type='listing' AND sub.entity_id=l.id
     LEFT JOIN followed_areas fa ON fa.neighborhood_id=l.neighborhood_id
     LEFT JOIN listing_seller_signals sig ON sig.listing_id=l.id
@@ -185,51 +195,12 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
  }
 
  const rows=await sql`
- WITH latest_snap AS (
-   SELECT DISTINCT ON(listing_id) * FROM listing_snapshots ORDER BY listing_id,observed_at DESC
- ), lifecycle AS (
-   SELECT listing_id,count(*)::int snapshot_count,
-     extract(epoch from (max(observed_at)-min(observed_at)))/86400.0 observed_span_days
-   FROM listing_snapshots GROUP BY listing_id
- ), latest_score AS (
-   SELECT DISTINCT ON(entity_id) entity_id,score,price_gap_score,renewal_score,seller_motivation_score,
-     comp_confidence_score,risk_deduction,calculated_at,model_version
-   FROM opportunity_scores WHERE entity_type='listing' ORDER BY entity_id,calculated_at DESC
- ), comps AS (
-   SELECT neighborhood_id,
-     percentile_cont(.5) WITHIN GROUP(ORDER BY COALESCE(normalized_pp_sqm,pp_sqm))
-       FILTER(WHERE deal_date>=current_date-interval '18 months') comp_pp_sqm,
-     count(*) FILTER(WHERE deal_date>=current_date-interval '18 months')::int comp_count,
-     max(deal_date) latest_comp_date
-   FROM comparable_transactions WHERE neighborhood_id IS NOT NULL GROUP BY neighborhood_id
- )
- SELECT l.id::text,l.canonical_address address,n.slug neighborhood_id,n.name_he neighborhood,c.name_he city,
-   s.asking_price_nis::float8 asking_price,s.area_sqm::float8 sqm,s.rooms::float8 rooms,s.floor::float8 floor,
-   CASE WHEN s.area_sqm>0 THEN (s.asking_price_nis/s.area_sqm)::float8 END price_sqm,
-   CASE WHEN s.area_sqm>0 AND comps.comp_pp_sqm>0 THEN (s.area_sqm*comps.comp_pp_sqm)::float8 END adjusted_value,
-   CASE WHEN s.area_sqm>0 AND comps.comp_pp_sqm>0 THEN
-     (100*(s.area_sqm*comps.comp_pp_sqm-s.asking_price_nis)/(s.area_sqm*comps.comp_pp_sqm))::float8 END discount_pct,
-   sc.score::float8 score,sc.model_version,sc.calculated_at,
-   (sc.entity_id IS NOT NULL) system_flag,(sub.id IS NOT NULL) manual_flag,
-   coalesce(comps.comp_count,0)::int comp_count,comps.latest_comp_date,
-   CASE WHEN comps.comp_count>=20 THEN 'high' WHEN comps.comp_count>=8 THEN 'medium'
-        WHEN comps.comp_count>=3 THEN 'low' ELSE 'insufficient' END confidence,
-   CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN floor(life.observed_span_days)::int END days_on_market,
-   CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN sig.price_reductions::int END price_reductions,
-   life.snapshot_count,life.observed_span_days::float8,
-   CASE WHEN life.snapshot_count>=2 AND life.observed_span_days>=1 THEN sig.original_asking_price::float8 END original_price,l.url,l.last_seen_at
- FROM listings l
- LEFT JOIN lifecycle life ON life.listing_id=l.id
- JOIN latest_snap s ON s.listing_id=l.id
- LEFT JOIN neighborhoods n ON n.id=l.neighborhood_id
- LEFT JOIN cities c ON c.id=l.city_id
- LEFT JOIN latest_score sc ON sc.entity_id=l.id
- LEFT JOIN asset_subscriptions sub ON sub.entity_type='listing' AND sub.entity_id=l.id
- LEFT JOIN listing_seller_signals sig ON sig.listing_id=l.id
- LEFT JOIN comps ON comps.neighborhood_id=l.neighborhood_id
- WHERE l.status='active' AND (sc.entity_id IS NOT NULL OR sub.id IS NOT NULL)
- ORDER BY (sub.id IS NOT NULL) DESC,sc.score DESC NULLS LAST,l.last_seen_at DESC
- LIMIT 300`;
- res.setHeader('Cache-Control','s-maxage=60, stale-while-revalidate=300');
+ SELECT id::text,address,neighborhood_id,neighborhood,city,asking_price,sqm,rooms,floor,price_sqm,
+   CASE WHEN score IS NOT NULL THEN adjusted_value END adjusted_value,
+   CASE WHEN score IS NOT NULL THEN discount_pct END discount_pct,score,model_version,system_flag,manual_flag,
+   comp_count,latest_comp_date,confidence,days_on_market,price_points,original_price,url,last_seen_at,opportunity_status,quality_flags
+ FROM edge_deal_signals_v1 WHERE system_flag OR manual_flag
+ ORDER BY system_flag DESC,score DESC NULLS LAST,last_seen_at DESC,id LIMIT 300`;
+ res.setHeader('Cache-Control','no-store');
  res.status(200).json({data:rows,source:'edge-postgres'});
 }
