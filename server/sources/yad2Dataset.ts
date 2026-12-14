@@ -65,7 +65,7 @@ export async function projectLegacy(market:string) {
    WHERE d.market=$2 AND d.price IS NOT NULL
      AND NOT EXISTS(
        SELECT 1 FROM ${snapshots} s
-       WHERE s.${fk}=l.id AND s.observed_at>=d.changed_at
+       WHERE s.${fk}=l.id AND s.observed_at>=d.last_seen_at
      )
    ON CONFLICT DO NOTHING`,
    params:[sourceId,market]},
