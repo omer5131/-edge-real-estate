@@ -8,7 +8,7 @@ export async function fetchCityPage(city:string,offset:number,deadline:number){
  const q=new URLSearchParams({filters:JSON.stringify({settlement_code:city}),limit:String(PAGE),offset:String(offset),sort:'first_seen desc,row_hash desc'});
  const result=await overJson('/api/append/'+id+'/datastore_search?'+q,deadline);
  const rows=result?.result?.records,total=Number(result?.result?.total);
- if(result?.success!==true||!Array.isArray(rows)||!Number.isSafeInteger(total)||total<0||rows.length>PAGE||rows.length!==Math.min(PAGE,Math.max(0,total-offset)))throw Error('Invalid or incomplete city page; cursor retained');
+ if(result?.success!==true||result?.result?.total==null||!Array.isArray(rows)||!Number.isSafeInteger(total)||total<0||rows.length>PAGE||rows.length!==Math.min(PAGE,Math.max(0,total-offset)))throw Error('Invalid or incomplete city page; cursor retained');
  let previous=Infinity;
  for(const r of rows){
   const time=Date.parse(r?.first_seen);
@@ -36,6 +36,8 @@ export async function runOverCitySync(options:{city?:string;deadline?:number}={}
    const [state]=await queryDatabase('SELECT * FROM edge_over_city_sync_state WHERE city_code=$1',[city]);
    if(!state)throw Error('Apply db/094 first');
    const first=await fetchCityPage(city,0,deadline);
+   const [local]=await queryDatabase(`SELECT max(first_seen::timestamptz) latest FROM over_fd06f5ae8a4f4120b2758a514ad23499 WHERE settlement_code=$1`,[city]);
+   if(local?.latest&&(!first.rows.length||Date.parse(first.rows[0].first_seen)<Date.parse(local.latest)))throw Error('Public feed head predates existing archive; source freshness or sort unverified');
    let offset=state.head_fingerprint===first.fingerprint&&state.status==='partial'?Number(state.offset_next):0;
    if(offset>=100000)offset=0;
    const page=offset===0?first:await fetchCityPage(city,offset,deadline);
