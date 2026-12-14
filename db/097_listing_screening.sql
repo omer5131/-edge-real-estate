@@ -3,7 +3,7 @@ WITH discovery AS (
  SELECT d.market,d.listing_id,d.city,d.neighborhood,d.address,d.price,d.rooms,d.area_sqm,d.floor,d.url,d.source_url_kind,d.acquisition_url,d.collected_at,
  NULL::timestamptz source_observed_at,NULL::text published_at,false verified_live,'discovery'::text inventory_state,r.payload
  FROM edge_yad2_discovery_references_v1 d JOIN yad2_source_records r USING(market,listing_id)
- WHERE d.state='awaiting_detail' AND NOT EXISTS(SELECT 1 FROM yad2_dataset y WHERE y.market=d.market AND y.listing_id=d.listing_id)
+ WHERE d.state='awaiting_detail' AND d.scope_id IN (SELECT id FROM yad2_crawl_scopes WHERE enabled AND id IN ('recent-haifa-sale','recent-haifa-rent','recent-netanya-sale','recent-netanya-rent','recent-petah-tikva-sale','recent-petah-tikva-rent')) AND NOT EXISTS(SELECT 1 FROM yad2_dataset y WHERE y.market=d.market AND y.listing_id=d.listing_id)
 ), processed AS (
  SELECT y.market,y.listing_id,y.city,y.neighborhood,y.address,y.price,y.rooms,y.area_sqm,y.floor,y.url,
  CASE WHEN y.url ~ '^https://(www\.)?yad2\.co\.il/realestate/item/([a-zA-Z0-9_-]+/)?[a-zA-Z0-9_-]+/?(\?.*)?$' AND regexp_replace(split_part(y.url,'?',1),'^.*/([^/]+)/?$','\1')=y.listing_id THEN 'item' ELSE 'search' END source_url_kind,
@@ -11,13 +11,13 @@ WITH discovery AS (
  (y.status='active' AND v.source_observed_at>=now()-interval '7 days' AND y.last_seen_at=v.source_observed_at) IS TRUE verified_live,
  'processed'::text inventory_state,y.data payload
  FROM yad2_dataset y LEFT JOIN LATERAL(SELECT max(o.source_observed_at) source_observed_at FROM edge_yad2_observations o WHERE o.market=y.market AND o.listing_id=y.listing_id AND o.observation_kind='live_detail' AND o.evidence->>'identity_verified'='true' AND o.evidence->>'active_verified'='true' AND nullif(trim(o.evidence->>'license_reference'),'') IS NOT NULL AND o.source_observed_at<=now())v ON true
- WHERE y.status='active'
+ WHERE y.status='active' AND y.city IN ('חיפה','נתניה','פתח תקווה')
 ), legacy AS (
  SELECT 'sale'::text market,l.source_listing_id listing_id,c.name_he city,n.name_he neighborhood,l.canonical_address address,s.asking_price_nis price,s.rooms,s.area_sqm,s.floor::text,l.url,'search'::text source_url_kind,l.url acquisition_url,l.first_seen_at collected_at,
  NULL::timestamptz source_observed_at,NULL::text published_at,false verified_live,'legacy'::text inventory_state,s.payload
  FROM listings l JOIN cities c ON c.id=l.city_id LEFT JOIN neighborhoods n ON n.id=l.neighborhood_id
  LEFT JOIN LATERAL(SELECT * FROM listing_snapshots WHERE listing_id=l.id ORDER BY observed_at DESC LIMIT 1)s ON true
- WHERE l.source_id='yad2_sale' AND l.status='active'
+ WHERE l.source_id='yad2_sale' AND l.status='active' AND c.settlement_code IN ('4000','7400','7900')
  AND NOT EXISTS(SELECT 1 FROM yad2_dataset y WHERE y.market='sale' AND y.listing_id=l.source_listing_id)
  AND NOT EXISTS(SELECT 1 FROM yad2_source_records r WHERE r.market='sale' AND r.listing_id=l.source_listing_id)
 ), ads AS MATERIALIZED (
@@ -33,7 +33,7 @@ WITH discovery AS (
  WHERE r.membership='verified' AND p.city_id=c.id AND r.source_url ~ '^https?://' AND regexp_replace(trim(a.address),'\s+',' ','g')=trim(r.street_name)||' '||trim(r.house_number)) renewal_matches,
  (SELECT min(r.source_url) FROM renewal_project_addresses r JOIN renewal_projects p ON p.id=r.project_id
  WHERE r.membership='verified' AND p.city_id=c.id AND r.source_url ~ '^https?://' AND regexp_replace(trim(a.address),'\s+',' ','g')=trim(r.street_name)||' '||trim(r.house_number)) renewal_source
- FROM ads a JOIN cities c ON c.name_he=a.city AND c.settlement_code IN ('4000','7400','7900')
+ FROM ads a LEFT JOIN cities c ON c.name_he=a.city AND c.settlement_code IN ('4000','7400','7900')
  LEFT JOIN unique_keys k ON k.city_id=c.id AND k.key=lower(regexp_replace(replace(replace(a.neighborhood,'״',''),'"',''),'[[:space:][:punct:]]','','g'))
 ), canonical_comps AS MATERIALIZED (
  SELECT DISTINCT ON(neighborhood_id,coalesce(parcel_id::text,property_id::text,trim(address_text),id::text),deal_date,amount_nis,area_sqm,rooms)
@@ -84,7 +84,7 @@ SELECT market,listing_id,city,neighborhood,address,price,rooms,area_sqm,floor,ur
  WHEN price_points IS NULL THEN 'insufficient_evidence'
  WHEN discount_pct>=12 AND price_points+sample_points+completeness_points+verification_points+renewal_points>=55 THEN CASE WHEN verified_live THEN 'review_priority_verified' ELSE 'review_priority_unverified' END
  ELSE 'watch_or_pass' END screening_decision,
- ARRAY_REMOVE(ARRAY[CASE WHEN NOT verified_live THEN 'activity_unverified' END,CASE WHEN source_url_kind<>'item' THEN 'direct_source_missing' END,CASE WHEN neighborhood_id IS NULL THEN 'neighborhood_unmapped' END,CASE WHEN comp_count<5 THEN 'insufficient_matched_sales' END,CASE WHEN latest_comp_date<current_date-90 THEN 'sales_data_older_than_90d' END,CASE WHEN nullif(trim(address),'') IS NULL THEN 'address_missing' END,CASE WHEN market='rent' THEN 'not_purchase_score' END,CASE WHEN published_at IS NULL THEN 'original_publication_unknown' END],NULL) quality_flags,
+ ARRAY_REMOVE(ARRAY[CASE WHEN NOT verified_live THEN 'activity_unverified' END,CASE WHEN source_url_kind<>'item' THEN 'direct_source_missing' END,CASE WHEN city_id IS NULL THEN 'city_unverified' END,CASE WHEN neighborhood_id IS NULL THEN 'neighborhood_unmapped' END,CASE WHEN comp_count<5 THEN 'insufficient_matched_sales' END,CASE WHEN latest_comp_date<current_date-90 THEN 'sales_data_older_than_90d' END,CASE WHEN nullif(trim(address),'') IS NULL THEN 'address_missing' END,CASE WHEN market='rent' THEN 'not_purchase_score' END,CASE WHEN published_at IS NULL THEN 'original_publication_unknown' END],NULL) quality_flags,
  jsonb_strip_nulls(jsonb_build_object('property_type',payload->'property_type','seller_type',payload->'seller_type','condition',payload->'condition','building_floors',payload->'building_floors','entry_date',payload->'entry_date','built_area_sqm',payload->'built_area_sqm','garden_area_sqm',payload->'garden_area_sqm','amenities',payload->'amenities','features',payload->'features','description',payload->'description','latitude',payload->'latitude','longitude',payload->'longitude','location_accuracy',payload->'location_accuracy','location_source',payload->'location_source')) property_fields,
  'edge-screen-v1.0'::text model_version,now() evaluated_at
 FROM scored;
