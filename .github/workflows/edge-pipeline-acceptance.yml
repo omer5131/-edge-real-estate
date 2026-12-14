@@ -4,6 +4,11 @@ on:
     branches: [edge-data-pipeline-quality]
     paths:
       - 'server/**'
+      - 'api/**'
+      - 'ui/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'db/**'
       - 'tests/source-quality.test.mjs'
       - '.github/workflows/edge-pipeline-acceptance.yml'
   workflow_dispatch:
@@ -28,3 +33,10 @@ jobs:
       - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
       - run: node --test tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
       - run: npm run build
+      - run: |
+          grep -q 'ListingSource url={x.url}' src/EdgeP1.tsx
+          ! grep -q "\['area','אזור',Layers3\]" src/EdgeP1.tsx
+          ! grep -q 'className="ni-launch-wrap"' src/components/NeighborhoodIntelligence.tsx
+          grep -q 'href="#/areas"' src/components/Research.tsx
+          grep -q 'ListingSource url={source}' src/components/DealRoom.tsx
+          node --input-type=module -e "import fs from 'node:fs';import vm from 'node:vm';const h=fs.readFileSync('public/yad2.html','utf8');new vm.Script(h.split('<script type=\"module\">')[1].split('</script>')[0]);"
