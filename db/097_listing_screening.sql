@@ -50,7 +50,7 @@ WITH discovery AS (
  SELECT a.market,a.listing_id,c.*,row_number() OVER(PARTITION BY a.market,a.listing_id,c.pool ORDER BY abs(c.area_sqm-a.area_sqm)/a.area_sqm+abs(c.rooms-a.rooms)/2, c.deal_date DESC,c.reference) rn
  FROM mapped a JOIN (SELECT * FROM canonical_comps UNION ALL SELECT * FROM archive_comps)c ON c.neighborhood_id=a.neighborhood_id
  AND c.area_sqm BETWEEN a.area_sqm*.8 AND a.area_sqm*1.2 AND abs(c.rooms-a.rooms)<=.5
- WHERE a.area_sqm BETWEEN 15 AND 500 AND a.rooms BETWEEN 1 AND 10
+ WHERE a.area_sqm BETWEEN 15 AND 500 AND a.rooms BETWEEN 1 AND 10 AND a.payload->>'property_type' IN ('דירה','apartment')
 ), samples AS (
  SELECT market,listing_id,pool,count(*)::int comp_count,max(deal_date) latest_comp_date,
  percentile_cont(.5) WITHIN GROUP(ORDER BY pp_sqm)::numeric median_pp_sqm,
@@ -84,7 +84,7 @@ SELECT market,listing_id,city,neighborhood,address,price,rooms,area_sqm,floor,ur
  WHEN price_points IS NULL THEN 'insufficient_evidence'
  WHEN discount_pct>=12 AND price_points+sample_points+completeness_points+verification_points+renewal_points>=55 THEN CASE WHEN verified_live THEN 'review_priority_verified' ELSE 'review_priority_unverified' END
  ELSE 'watch_or_pass' END screening_decision,
- ARRAY_REMOVE(ARRAY[CASE WHEN NOT verified_live THEN 'activity_unverified' END,CASE WHEN source_url_kind<>'item' THEN 'direct_source_missing' END,CASE WHEN city_id IS NULL THEN 'city_unverified' END,CASE WHEN neighborhood_id IS NULL THEN 'neighborhood_unmapped' END,CASE WHEN comp_count<5 THEN 'insufficient_matched_sales' END,CASE WHEN latest_comp_date<current_date-90 THEN 'sales_data_older_than_90d' END,CASE WHEN nullif(trim(address),'') IS NULL THEN 'address_missing' END,CASE WHEN market='rent' THEN 'not_purchase_score' END,CASE WHEN published_at IS NULL THEN 'original_publication_unknown' END],NULL) quality_flags,
+ ARRAY_REMOVE(ARRAY[CASE WHEN NOT verified_live THEN 'activity_unverified' END,CASE WHEN source_url_kind<>'item' THEN 'direct_source_missing' END,CASE WHEN coalesce(payload->>'property_type','') NOT IN ('דירה','apartment') THEN 'property_type_unmatched' END,CASE WHEN city_id IS NULL THEN 'city_unverified' END,CASE WHEN neighborhood_id IS NULL THEN 'neighborhood_unmapped' END,CASE WHEN comp_count<5 THEN 'insufficient_matched_sales' END,CASE WHEN latest_comp_date<current_date-90 THEN 'sales_data_older_than_90d' END,CASE WHEN nullif(trim(address),'') IS NULL THEN 'address_missing' END,CASE WHEN market='rent' THEN 'not_purchase_score' END,CASE WHEN published_at IS NULL THEN 'original_publication_unknown' END],NULL) quality_flags,
  jsonb_strip_nulls(jsonb_build_object('property_type',payload->'property_type','seller_type',payload->'seller_type','condition',payload->'condition','building_floors',payload->'building_floors','entry_date',payload->'entry_date','built_area_sqm',payload->'built_area_sqm','garden_area_sqm',payload->'garden_area_sqm','amenities',payload->'amenities','features',payload->'features','description',payload->'description','latitude',payload->'latitude','longitude',payload->'longitude','location_accuracy',payload->'location_accuracy','location_source',payload->'location_source')) property_fields,
  'edge-screen-v1.0'::text model_version,now() evaluated_at
 FROM scored;
