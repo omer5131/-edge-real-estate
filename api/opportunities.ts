@@ -88,7 +88,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     queryDatabase('SELECT * FROM edge_candidate_geography_quality_v1 WHERE market=$1 AND listing_id=$2',[market,id]),
     queryDatabase("SELECT * FROM edge_candidate_renewal_context_v1 WHERE market=$1 AND listing_id=$2 ORDER BY CASE relation WHEN 'exact_address_record_verified' THEN 1 WHEN 'exact_address_unverified' THEN 2 WHEN 'street_context_only' THEN 3 ELSE 4 END,project_name LIMIT 25",[market,id])
    ]);
-   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks,geography:geo[0]||null,renewal});
+   const [researchEvidence,researchWork]=await Promise.all([queryDatabase('SELECT id,task_key,source_url,source_kind,relation,facts,source_date,retrieved_at,note FROM edge_research_evidence WHERE market=$1 AND listing_id=$2 ORDER BY retrieved_at DESC,id DESC LIMIT 50',[market,id]),queryDatabase('SELECT task_key,worker,last_attempt,last_outcome,evidence_count,eligible FROM edge_research_work_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority',[market,id])]);
+   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks,geography:geo[0]||null,renewal,researchEvidence,researchWork});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
  if(mode==='screening'){
