@@ -1,3 +1,4 @@
+import ListingSource from './ListingSource';
 import React,{useEffect,useMemo,useState} from 'react';
 import './neighborhood-intelligence.css';
 import OpenStreetIntelligenceMap from './OpenStreetIntelligenceMap';
@@ -172,10 +173,9 @@ export default function NeighborhoodIntelligenceShell({children}:{children:React
    setAgentAnswer(x.answer||x.text||JSON.stringify(x));
   }catch(e){setError(String(e));}finally{setAsking(false);}
  };
- const openArea=()=>{location.hash='#/areas';setOpen(true)};
  const close=()=>{location.hash='#/research';setOpen(false)};
 
- if(!open)return <><div style={{display:'contents'}}>{children}</div><div className="ni-launch-wrap"><button className="ni-launch" onClick={openArea}>Area Intelligence</button></div></>;
+ if(!open)return <div style={{display:'contents'}}>{children}</div>;
  return <><div style={{display:'none'}}>{children}</div><div className="ni-root">
   <header className="ni-header">
    <div><div className="ni-eyebrow">EDGE · ISRAEL AREA INTELLIGENCE</div><h1>Israel Investment Map</h1></div>
@@ -318,10 +318,10 @@ function Listings({rows,onOpen,onStartDeal}:{rows:any[];onOpen:(r:any)=>void;onS
   <div className="ni-listing-cards">{rows.map(r=><article key={r.id} className={'ni-listing-card '+(r.status==='active'?'':'inactive')}>
    <div className="ni-listing-card-head"><div><b>{r.canonical_address||'Unresolved address'}</b><span>{r.status||'unknown'} · {r.rooms??'—'} rooms · {r.area_sqm??'—'} m²</span></div><span className={'ni-value-signal '+(r.relative_value_signal||'insufficient')}>{r.relative_value_signal||'insufficient'}</span></div>
    <div className="ni-listing-metrics"><span><small>Asking</small><b>{money(r.asking_price_nis)}</b></span><span><small>₪/m²</small><b>{money(r.asking_price_sqm)}</b></span><span><small>עסקאות שכונה · 12 חודשים</small><b>{benchmarkGap(r.executed_discount_pct,false)}</b></span><span><small>ימי תצפית</small><b>{r.days_on_market??'לא ידוע'}</b></span></div>
-   <div className="ni-listing-actions"><button onClick={()=>onOpen(r)}>Open property</button><button className="primary" disabled={r.status!=='active'} onClick={()=>onStartDeal(r)}>Start Deal</button></div>
+   <ListingSource url={r.url} sourceId={r.source_id}/><div className="ni-listing-actions"><button onClick={()=>onOpen(r)}>Open property</button><button className="primary" disabled={r.status!=='active'} onClick={()=>onStartDeal(r)}>Start Deal</button></div>
   </article>)}</div>}
   <div className="ni-table-wrap ni-desktop-listings"><table><thead><tr><th>Signal</th><th>Score</th><th>Address</th><th>Asking</th><th>₪/m²</th><th>Vs executed</th><th>Vs matched</th><th>Vs current ask</th><th>DOM</th><th>Price cut</th><th>Confidence</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}>
-   <td><b>{r.relative_value_signal||'—'}</b></td><td><b>{r.score==null?'—':Math.round(r.score)}</b></td><td>{r.canonical_address||'Unresolved'}</td><td>{money(r.asking_price_nis)}</td><td>{money(r.asking_price_sqm)}</td>
+   <td><b>{r.relative_value_signal||'—'}</b></td><td><b>{r.score==null?'—':Math.round(r.score)}</b></td><td>{r.canonical_address||'Unresolved'}<ListingSource url={r.url} sourceId={r.source_id}/></td><td>{money(r.asking_price_nis)}</td><td>{money(r.asking_price_sqm)}</td>
    <td>{benchmarkGap(r.executed_discount_pct,false)}</td><td>{benchmarkGap(r.matched_executed_discount_pct,false)}</td><td>{benchmarkGap(r.current_asking_discount_pct,false)}</td>
    <td>{r.days_on_market??'—'}</td><td>{pct(r.price_change_since_first_pct)}</td>
    <td>{r.benchmark_confidence==null?'—':Math.round(Number(r.benchmark_confidence)*100)+'%'}</td>
