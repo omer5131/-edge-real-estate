@@ -105,9 +105,9 @@ export async function overJson(path: string, deadline = Date.now() + 90000, body
 }
 export async function archiveRows(id: string, query: string, deadline?: number): Promise<ArchiveRow[]> {
   datasetTable(id);
-  // Documented public read-only POST interface, not a retry of a denied GET.
-  // Authorization failures on this interface remain terminal.
-  const payload = await overJson(`/api/append/${id}/sql`, deadline, {sql:query});
+  // Keep the existing SQL path for unaffected datasets. The city rows adapter is separate;
+  // the POST SQL probe also returned 401 and is not a production replacement.
+  const payload = await overJson(`/api/append/${id}/datastore_search_sql?${new URLSearchParams({sql:query})}`, deadline);
   if (!payload || payload.success===false || payload.error || payload.truncated===true || payload.result?.truncated===true) throw new Error('OVER SQL failed or returned truncated data; checkpoint retained');
   const rows = payload.rows ?? payload.records ?? payload.result?.records ?? payload.result?.rows;
   if (!Array.isArray(rows) || rows.some((r:any)=>!r||typeof r!=='object'||Array.isArray(r))) throw new Error('Invalid OVER SQL response; checkpoint retained');
