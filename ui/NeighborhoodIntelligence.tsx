@@ -215,11 +215,11 @@ export default function NeighborhoodIntelligenceShell({children}:{children:React
    <section className="ni-detail">
     {!current?<div className="ni-empty"><strong>{selectedCityRow?.name_he||'Choose an area'}</strong><span>{selectedCityRow?.has_transaction_data?('12M transactions: '+selectedCityRow.transaction_count_12m+' · Median ₪/m²: '+money(selectedCityRow.median_price_sqm_12m)):'No transaction data in the current archive.'}</span><span>{cityNeighborhoods.length?'Choose a canonical neighborhood below the map for deeper intelligence.':'Edge has not promoted neighborhood intelligence for this settlement yet.'}</span></div>:<>
      <div className="ni-title-row"><div><div className="ni-eyebrow">{current.city}</div><h2>{current.name_he}</h2></div>
-      <div className="ni-title-actions"><button className="ni-listings-cta" onClick={()=>setSection('listings')}>View properties</button><button className="ni-ask" onClick={askEdge} disabled={asking}>{asking?'Analyzing…':'Ask Edge'}</button><div className={'ni-confidence '+(current.confidence_level||'insufficient')}>{current.confidence_level||'insufficient'} confidence</div></div></div>
+      <div className="ni-title-actions"><a className="ni-listings-cta" href={'#/research?neighborhoodId='+current.neighborhood_id}>מודעות בשכונה</a><button className="ni-ask" onClick={askEdge} disabled={asking}>{asking?'Analyzing…':'Ask Edge'}</button><div className={'ni-confidence '+(current.confidence_level||'insufficient')}>{current.data_quality==='stale'?'מדגם ישן':current.data_quality==='insufficient'?'מדגם חסר':'מדגם היסטורי'}</div></div></div>
      <div className="ni-score-grid">
-      <div><span>Area Score</span><strong>{current.investment_score==null?'—':Math.round(current.investment_score)}</strong><small>Long-term investment context</small></div>
-      <div><span>Deal Heat</span><strong>{current.deal_heat==null?'—':Math.round(current.deal_heat)}</strong><small>{current.deal_count||0} scored active deals</small></div>
-      <div><span>Coverage</span><strong>{current.coverage_pct==null?'—':Math.round(current.coverage_pct)+'%'}</strong><small>Score component coverage</small></div>
+      <div><span>עסקאות 12 חודשים</span><strong>{current.transaction_count_12m??'—'}</strong><small>מדגם שנקלט, לא ספירת השוק כולו</small></div>
+      <div><span>עסקה אחרונה</span><strong>{current.latest_deal_date?String(current.latest_deal_date).slice(0,10):'—'}</strong><small>תאריך העסקה, לא מועד רענון</small></div>
+      <div><span>מקור מדגם</span><strong>{current.comparison_pool==='archive'?'ארכיון':current.comparison_pool==='canonical'?'קנוני':'חסר'}</strong><small>כיסוי שוק מלא לא אומת</small></div>
      </div>
      <nav className="ni-tabs">{['overview','market','listings','rentals','renewal','demographics','infrastructure','supply','city-context','identity','evidence'].map(t=><button key={t} className={section===t?'active':''} onClick={()=>setSection(t)}>{t.replace('-',' ').replace(/\b\w/g,c=>c.toUpperCase())}</button>)}</nav>
      {agentAnswer&&<div className="ni-agent-answer"><b>Edge analysis</b><p>{agentAnswer}</p><button onClick={()=>setAgentAnswer('')}>Close</button></div>}
@@ -261,7 +261,7 @@ function Overview({current,summary}:{current:NeighborhoodMapRow;summary:Summary|
  if(current.price_change_1y!=null&&current.price_change_1y>3)positives.push('Executed prices show positive 1Y momentum.');
  if(current.renewal_expansion_ratio!=null&&current.renewal_expansion_ratio>1)positives.push('Mapped renewal pipeline expands residential supply materially.');
  if(current.deal_heat!=null&&current.deal_heat>=60)positives.push('Current scored listings show above-neutral deal heat.');
- if((current.coverage_pct??0)<60)watchouts.push('Score coverage is below the minimum required for a full investment score.');
+ watchouts.push('ציון השקעה אזורי מושהה עד לחישוב עקבי של כלל המרכיבים.');
  if((current.transaction_count_12m??0)<8)watchouts.push('Recent transaction sample is small; price metrics have limited confidence.');
  if(current.data_quality==='stale')watchouts.push('עסקאות אחרונות ישנות מ־90 יום. אין להציג כנתוני שוק עדכניים.');if(current.estimated_gross_yield==null)watchouts.push('אין תשואה מבוססת שכירות מאומתת.');
  return <div className="ni-section">
