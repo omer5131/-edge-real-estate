@@ -201,3 +201,12 @@ homeShell=homeShell.replace('<div className="top-actions">','<div className="top
 homeShell=homeShell.replace('LIVE · {date(data.generatedAt)}','חיבור מערכת · {date(data.generatedAt)}');
 if(!homeShell.includes('<InvestmentHome areas={data?.areas||[]}/>')||!homeShell.includes('className="edge-tools"'))throw Error('Home shell patch mismatch');
 fs.writeFileSync(edgePath,homeShell);
+
+let resilient=fs.readFileSync(edgePath,'utf8');
+resilient=resilient.replace("fetch('/api/data-status',{cache:'no-store'})]);","fetch('/api/data-status',{cache:'no-store'}).catch(()=>null)]);").replace("if(b.ok)setStatus(await b.json());","if(b?.ok)setStatus(await b.json());");
+resilient=resilient.replace("setError(e?.message||String(e));setData(null);","setError(e?.message||String(e));");
+resilient=resilient.replace(/  if\(!data&&error\)return <div[^\n]+\n  if\(!data\)return <div[^\n]+\n/,'');
+resilient=resilient.replace("חיבור מערכת · {date(data.generatedAt)}","חיבור מערכת · {date(data?.generatedAt)}");
+resilient=resilient.replace("<main>\n","<main>\n        {error&&<div className=\"screening-notice\" role=\"alert\"><span>חלק מנתוני המערכת לא נטענו. ניתן להמשיך למחקר ולניהול.</span><button onClick={load}>נסה שוב</button></div>}\n");
+if(resilient.includes('if(!data&&error)return')||resilient.includes('date(data.generatedAt)'))throw Error('Resilient shell patch mismatch');
+fs.writeFileSync(edgePath,resilient);
