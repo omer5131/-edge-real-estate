@@ -11,6 +11,8 @@ on:
       - 'db/**'
       - 'tests/source-quality.test.mjs'
       - 'tests/candidate-assessment.test.mjs'
+      - 'tests/candidate-scenario.test.mjs'
+      - 'tests/deal-engine.test.mjs'
       - '.github/workflows/edge-pipeline-acceptance.yml'
   workflow_dispatch:
 permissions:
@@ -32,13 +34,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
-      - run: node --test tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
+      - run: node --test tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
       - run: npm run build
       - run: |
           grep -q 'ListingSource url={x.url}' src/EdgeP1.tsx
           grep -q '<InvestmentHome areas=' src/EdgeP1.tsx
           grep -q 'candidate-mobile' src/components/InitialScreening.tsx
           grep -q 'evidence_score' src/components/CandidateProfile.tsx
+          grep -q 'CandidateFinancials' src/components/CandidateProfile.tsx
+          grep -q 'CandidateComparison' src/components/InitialScreening.tsx
           ! grep -q "\['area','אזור',Layers3\]" src/EdgeP1.tsx
           ! grep -q 'className="ni-launch-wrap"' src/components/NeighborhoodIntelligence.tsx
           grep -q 'href="#/areas"' src/components/Research.tsx
