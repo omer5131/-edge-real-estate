@@ -1,0 +1,30 @@
+name: Edge pipeline acceptance
+on:
+  push:
+    branches: [edge-data-pipeline-quality]
+    paths:
+      - 'server/**'
+      - 'tests/source-quality.test.mjs'
+      - '.github/workflows/edge-pipeline-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edge-pipeline-acceptance
+  cancel-in-progress: true
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
+      - run: node --test tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
+      - run: npm run build
