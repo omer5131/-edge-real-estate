@@ -30,8 +30,9 @@ export async function collectYad2(deps:any={}) {
      backfill_started_at=COALESCE(backfill_started_at,now()),cursor_url=url,cycle_pages=0,known_pages=0 WHERE id=$1 RETURNING *`,[scope.id,crawl]))[0];
    }
    const fullInventory=scope.config?.inventory_mode==='full';
+   if(fullInventory&&(env.YAD2_SOURCE_PERMISSION_CONFIRMED!=='true'||!scope.config?.license_reference))throw Error('Full inventory requires documented source permission; collection disabled');
    const plan=collectionPlan(scope);
-   const context={config:scope.config,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
+   const context={config:scope.config,authorized_live:fullInventory,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
    const result:any={id:scope.id,phase:fullInventory?'full_inventory_cycle':plan.incremental?'incremental':'initial_backfill',completed:false,coverage:fullInventory?'observed_pages_not_market_census':'bounded_public_pages'};report.scopes.push(result);
    let pages=0;
    // Leave capacity for detail verification even during a long backfill.
