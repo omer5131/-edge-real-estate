@@ -228,8 +228,8 @@ export default function NeighborhoodIntelligenceShell({children}:{children:React
      {section!=='overview'&&sectionError&&<div className="ni-error" role="alert">{sectionError}<button onClick={()=>setSectionRetry(x=>x+1)}>נסה שוב</button></div>}
      {!sectionLoading&&!sectionError&&<>
      {section==='market'&&<Market data={sectionData}/>}
-     {section==='listings'&&<Listings rows={Array.isArray(sectionData)?sectionData:[]} onOpen={openListing} onStartDeal={startDeal}/>} 
-     {section==='rentals'&&<Rentals data={sectionData}/>}
+     {section==='listings'&&<div><p><a href={'#/research?market=sale&decision=all&neighborhoodId='+current.neighborhood_id}>כל מודעות המכירה שנאספו בשכונה · כולל מועמדות לא מאומתות</a></p><p>להלן רשומות המאגר הישן; סטטוס פעיל ישן אינו אימות זמינות.</p><Listings rows={Array.isArray(sectionData)?sectionData:[]} onOpen={openListing} onStartDeal={startDeal}/></div>} 
+     {section==='rentals'&&<div><p><a href={'#/research?market=rent&decision=all&neighborhoodId='+current.neighborhood_id}>כל מודעות השכירות שהתגלו בשכונה</a></p><p>להלן רשומות השכירות המעובדות בלבד.</p><Rentals data={sectionData}/></div>}
      {section==='renewal'&&<Renewal rows={Array.isArray(sectionData)?sectionData:[]}/>}
      {section==='demographics'&&<Demographics data={sectionData}/>}
      {section==='infrastructure'&&<Infrastructure data={sectionData}/>}
