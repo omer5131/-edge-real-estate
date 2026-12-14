@@ -32,8 +32,10 @@ export async function collectYad2(deps:any={}) {
    const fullInventory=scope.config?.inventory_mode==='full';
    const plan=collectionPlan(scope);
    const context={config:scope.config,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
-   const result:any={id:scope.id,phase:plan.incremental?'incremental':'initial_backfill',completed:false,coverage:'bounded_public_pages'};report.scopes.push(result);
+   const result:any={id:scope.id,phase:fullInventory?'full_inventory_cycle':plan.incremental?'incremental':'initial_backfill',completed:false,coverage:fullInventory?'observed_pages_not_market_census':'bounded_public_pages'};report.scopes.push(result);
    let pages=0;
+   // Leave capacity for detail verification even during a long backfill.
+   if(fullInventory&&max-report.requests>=2)report.details=(report.details??0)+await refreshInventoryDetails(db,scope,load,Math.max(1,Math.floor((max-report.requests)/2)));
    while(pages<plan.maxPages) {
     await lease.renew();
     let page=(await db.query('SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL ORDER BY collected_at LIMIT 1',[scope.id,scope.cycle_id]))[0];
