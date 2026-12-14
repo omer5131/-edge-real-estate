@@ -191,3 +191,13 @@ researchUnified=researchUnified.replace("const [returnRoute,setReturnRoute]=useS
 researchUnified=researchUnified.replace("{tab==='research'&&<Research onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='research'&&(new URLSearchParams(researchRoute.split('?')[1]||'').get('legacy')==='1'?<Research onOpen={x=>{setProperty(x);setTab('property')}}/>:<InitialScreening research/>) }");
 if(!researchUnified.includes('<InitialScreening research/>'))throw Error('Unified research route mismatch');
 fs.writeFileSync(edgePath,researchUnified);
+
+fs.copyFileSync('ui/InvestmentHome.tsx','src/components/InvestmentHome.tsx');
+let homeShell=fs.readFileSync(edgePath,'utf8');
+homeShell="import InvestmentHome from './components/InvestmentHome';\n"+homeShell;
+homeShell=homeShell.replace("['radar','רדאר',MapPinned]","['radar','בית',MapPinned]").replace("['renewal','פרויקטים',Layers3],","").replace("['data','נתונים',Database],['admin','ניהול',Settings]","");
+homeShell=homeShell.replace("{tab==='radar'&&<Radar areas={data.areas||[]} onArea={a=>{location.hash='#/areas?neighborhoodId='+a.id}}/>}","{tab==='radar'&&<InvestmentHome areas={data?.areas||[]}/>}");
+homeShell=homeShell.replace('<div className="top-actions">','<div className="top-actions"><details className="edge-tools"><summary>כלים והגדרות</summary><div><a href="#/data">מקורות ונתונים</a><a href="#/admin">ניהול</a><a href="#/renewal">התחדשות עירונית</a><a href="#/areas">מחקר אזורי</a></div></details>');
+homeShell=homeShell.replace('LIVE · {date(data.generatedAt)}','חיבור מערכת · {date(data.generatedAt)}');
+if(!homeShell.includes('<InvestmentHome areas={data?.areas||[]}/>')||!homeShell.includes('className="edge-tools"'))throw Error('Home shell patch mismatch');
+fs.writeFileSync(edgePath,homeShell);
