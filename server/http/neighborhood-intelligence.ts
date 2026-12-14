@@ -78,7 +78,7 @@ async function listings(neighborhoodId:string){
    SELECT DISTINCT ON(entity_id) entity_id,score,model_version,calculated_at
    FROM opportunity_scores WHERE entity_type='listing' ORDER BY entity_id,calculated_at DESC
   )
-  SELECT l.id::text,l.canonical_address,l.url,l.status,l.first_seen_at,l.last_seen_at,
+  SELECT l.id::text,l.source_id,l.source_listing_id,l.canonical_address,l.url,l.status,l.first_seen_at,l.last_seen_at,
    s.asking_price_nis::float8,s.area_sqm::float8,s.rooms::float8,s.floor::float8,
    CASE WHEN s.area_sqm>0 THEN (s.asking_price_nis/s.area_sqm)::float8 END asking_price_sqm,
    sc.score::float8,sc.model_version,sc.calculated_at,
@@ -170,7 +170,7 @@ async function rentals(neighborhoodId:string){
     SELECT DISTINCT ON(rental_listing_id) rental_listing_id,asking_rent_nis,area_sqm,rooms,floor,observed_at
     FROM rental_listing_snapshots ORDER BY rental_listing_id,observed_at DESC
    )
-   SELECT l.id::text,l.canonical_address,l.url,l.status,l.first_seen_at,l.last_seen_at,
+   SELECT l.id::text,l.source_id,l.source_listing_id,l.canonical_address,l.url,l.status,l.first_seen_at,l.last_seen_at,
     s.asking_rent_nis::float8,s.area_sqm::float8,s.rooms::float8,s.floor,s.observed_at,
     CASE WHEN s.area_sqm>0 THEN (s.asking_rent_nis/s.area_sqm)::float8 END rent_per_sqm
    FROM rental_listings l LEFT JOIN snap s ON s.rental_listing_id=l.id
