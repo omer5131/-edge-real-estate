@@ -84,7 +84,11 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    if(!rows.length)return res.status(404).json({error:'candidate_not_found'});
    const row=rows[0];const metrics=row.neighborhood_id?await queryDatabase("SELECT m.*,i.sale_discovered,i.rent_discovered,i.sale_verified,i.rent_verified,i.indicative_discovered_rent,i.indicative_rent_sample,i.latest_rent_retrieval FROM edge_research_area_metrics_v1 m JOIN edge_research_area_inventory_v1 i USING(neighborhood_id) WHERE m.neighborhood_id=$1",[row.neighborhood_id]):[];
    const [rent,tasks]=await Promise.all([market==='sale'?queryDatabase('SELECT * FROM edge_candidate_rent_context_v1 WHERE listing_id=$1',[id]):Promise.resolve([]),queryDatabase('SELECT task_key,priority,label,required_evidence FROM edge_candidate_research_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority,task_key',[market,id])]);
-   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks});
+   const [geo,renewal]=await Promise.all([
+    queryDatabase('SELECT * FROM edge_candidate_geography_quality_v1 WHERE market=$1 AND listing_id=$2',[market,id]),
+    queryDatabase("SELECT * FROM edge_candidate_renewal_context_v1 WHERE market=$1 AND listing_id=$2 ORDER BY CASE relation WHEN 'exact_address_record_verified' THEN 1 WHEN 'exact_address_unverified' THEN 2 WHEN 'street_context_only' THEN 3 ELSE 4 END,project_name LIMIT 25",[market,id])
+   ]);
+   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks,geography:geo[0]||null,renewal});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
  if(mode==='screening'){
