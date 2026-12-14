@@ -69,7 +69,7 @@ const irr=(cashflows:number[])=>{
   return (lo+hi)/2;
 };
 
-export function calculateDeal(a:DealAssumptions):DealOutputs{
+export function calculateDeal(a:DealAssumptions,options:{skipTargetSolver?:boolean}={}):DealOutputs{
   const purchase=Math.max(0,n(a.purchasePriceNis));
   const tax=Math.max(0,n(a.purchaseTaxNis)),legal=Math.max(0,n(a.legalFeesNis)),broker=Math.max(0,n(a.brokerFeesNis)),appraisal=Math.max(0,n(a.appraisalFeesNis));
   const renovation=Math.max(0,n(a.renovationNis)),furnishing=Math.max(0,n(a.furnishingNis)),other=Math.max(0,n(a.otherAcquisitionNis));
@@ -100,7 +100,7 @@ export function calculateDeal(a:DealAssumptions):DealOutputs{
   const breakEvenRent=vacancy>=1?null:(annualDebt+opEx)/(12*(1-vacancy));
   const target=n(a.targetAnnualReturnPct,8)/100;
   let maxPurchase:number|null=null;
-  if(monthlyRent>0&&target>-0.99&&a.exitPriceNis==null){
+  if(!options.skipTargetSolver&&monthlyRent>0&&target>-0.99&&a.exitPriceNis==null){
     let lo=0,hi=Math.max(purchase*3,1_000_000);
     const passes=(price:number)=>{
       const loanRatio=purchase>0?loan/purchase:0;
