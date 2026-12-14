@@ -62,6 +62,14 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
  if(req.method!=='GET')return res.status(405).json({error:'method_not_allowed'});
 
  const mode=String(req.query.mode||'');
+ if(mode==='candidate_compare'){
+  try{
+   const ids=String(req.query.ids||'').split(',').filter(Boolean);
+   if(ids.length<2||ids.length>3||new Set(ids).size!==ids.length||ids.some(id=>!/^[-\w]{1,128}$/.test(id)))return res.status(400).json({error:'invalid_comparison'});
+   const rows=await queryDatabase("SELECT s.listing_id,s.address,s.city,s.neighborhood,s.price,s.area_sqm,s.rooms,s.url,s.verified_live,s.indicative_value,s.discount_pct,s.comp_count,s.latest_comp_date,s.comparison_pool,s.renewal_matches,s.renewal_source,a.price_attractiveness,a.evidence_score,a.next_step,r.rent_sample_count,r.rent_pool,r.median_rent,r.illustrative_gross_yield_pct FROM edge_listing_screening_v1 s JOIN edge_candidate_assessment_v1 a USING(market,listing_id) LEFT JOIN edge_candidate_rent_context_v1 r USING(market,listing_id) WHERE s.market='sale' AND s.listing_id=ANY($1::text[])",[ids]);
+   res.setHeader('Cache-Control','no-store');return res.json({rows:ids.flatMap(id=>rows.filter(r=>r.listing_id===id)),missing:ids.filter(id=>!rows.some(r=>r.listing_id===id))});
+  }catch{return res.status(503).json({error:'comparison_unavailable'});}
+ }
  if(mode==='home'){
   try{
    const rows=await queryDatabase("WITH inventory AS MATERIALIZED (SELECT s.market,s.listing_id,s.address,s.city,s.neighborhood,s.price,s.indicative_value,s.discount_pct,s.comp_count,s.latest_comp_date,s.verified_live,s.screening_decision,s.initial_score,a.price_attractiveness,a.evidence_score,a.evidence_grade,a.next_step,w.review_state FROM edge_listing_screening_v1 s JOIN edge_candidate_assessment_v1 a USING(market,listing_id) LEFT JOIN edge_candidate_workbench w USING(market,listing_id)), priority AS (SELECT * FROM inventory WHERE screening_decision IN ('review_priority_unverified','review_priority_verified') AND review_state IS DISTINCT FROM 'rejected' ORDER BY verified_live DESC,evidence_score DESC,price_attractiveness DESC NULLS LAST,listing_id LIMIT 5) SELECT (SELECT jsonb_build_object('records',count(*),'priority',count(*) FILTER(WHERE screening_decision IN ('review_priority_unverified','review_priority_verified') AND review_state IS DISTINCT FROM 'rejected'),'verified',count(*) FILTER(WHERE verified_live),'saved',count(*) FILTER(WHERE review_state IN ('watching','researching')),'open_deals',(SELECT count(*) FROM deals WHERE status='open')) FROM inventory) summary,(SELECT coalesce(jsonb_agg(to_jsonb(priority) ORDER BY verified_live DESC,evidence_score DESC,price_attractiveness DESC NULLS LAST,listing_id),'[]'::jsonb) FROM priority) priorities,(SELECT jsonb_build_object('neighborhoods',count(*),'priced',count(*) FILTER(WHERE median_price_sqm_12m IS NOT NULL),'stale',count(*) FILTER(WHERE data_quality='stale')) FROM edge_research_area_metrics_v1) area_coverage");
@@ -75,7 +83,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    const rows=await queryDatabase("SELECT v.*,a.price_attractiveness,a.evidence_score,a.evidence_grade,a.next_step,a.assessment_version,f.first_evaluated_at,f.initial_score first_score,w.review_state,w.note,w.updated_at review_updated_at, l.id::text canonical_listing_id FROM edge_listing_screening_v1 v JOIN edge_candidate_assessment_v1 a USING(market,listing_id) LEFT JOIN edge_listing_screening_first_review f USING(market,listing_id,model_version) LEFT JOIN edge_candidate_workbench w USING(market,listing_id) LEFT JOIN LATERAL(SELECT id FROM listings WHERE v.market='sale' AND source_id='yad2_sale' AND source_listing_id=v.listing_id ORDER BY last_seen_at DESC LIMIT 1)l ON true WHERE v.market=$1 AND v.listing_id=$2",[market,id]);
    if(!rows.length)return res.status(404).json({error:'candidate_not_found'});
    const row=rows[0];const metrics=row.neighborhood_id?await queryDatabase("SELECT m.*,i.sale_discovered,i.rent_discovered,i.sale_verified,i.rent_verified,i.indicative_discovered_rent,i.indicative_rent_sample,i.latest_rent_retrieval FROM edge_research_area_metrics_v1 m JOIN edge_research_area_inventory_v1 i USING(neighborhood_id) WHERE m.neighborhood_id=$1",[row.neighborhood_id]):[];
-   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null});
+   const [rent,tasks]=await Promise.all([market==='sale'?queryDatabase('SELECT * FROM edge_candidate_rent_context_v1 WHERE listing_id=$1',[id]):Promise.resolve([]),queryDatabase('SELECT task_key,priority,label,required_evidence FROM edge_candidate_research_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority,task_key',[market,id])]);
+   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
  if(mode==='screening'){
