@@ -31,11 +31,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
       FROM comparable_transactions WHERE neighborhood_id=${listing.neighborhood_id}::uuid
         AND deal_date>=current_date-interval '18 months'
         AND (${listing.area_sqm}::numeric IS NULL OR area_sqm BETWEEN ${listing.area_sqm}::numeric*.8 AND ${listing.area_sqm}::numeric*1.2)
-      ORDER BY deal_date DESC LIMIT ${subscribed?12:3}`;
+      ORDER BY deal_date DESC LIMIT 12`;
     const confidenceRows=await sql`SELECT * FROM neighborhood_market_confidence WHERE neighborhood_id=${listing.neighborhood_id}::uuid`;
     confidence=confidenceRows[0]||confidence;
   }
-  if(!subscribed)return res.status(200).json({tier:'basic',listing,comps:basicComps,confidence});
 
   const context=await getAssetContext(listing);
   const history=await sql`SELECT observed_at,asking_price_nis::float8,area_sqm::float8,rooms::float8,floor::float8 FROM listing_snapshots WHERE listing_id=${id}::uuid ORDER BY observed_at`;
@@ -49,6 +48,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
 
   return res.status(200).json({
     tier:'full',
+    subscribed,
     context,
     asset:context.asset,
     listing,
