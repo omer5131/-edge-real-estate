@@ -367,7 +367,7 @@ function MetricPanel({data,title,inherited=false}:{data:any;title:string;inherit
 function Rentals({data}:{data:any}){
  const rows=data?.inventory||[];const metrics=data?.metrics||[];
  return <div className="ni-section"><MetricPanel data={{metrics}} title="Rental economics"/>
-  <div className="ni-table-wrap"><table><thead><tr><th>Address</th><th>Rent</th><th>Rent/m²</th><th>Rooms</th><th>m²</th><th>Status</th></tr></thead><tbody>{rows.map((r:any)=><tr key={r.id}><td>{r.canonical_address||'Unresolved'}</td><td>{money(r.asking_rent_nis)}</td><td>{money(r.rent_per_sqm)}</td><td>{num(r.rooms,1)}</td><td>{num(r.area_sqm,0)}</td><td>{r.status}</td></tr>)}</tbody></table></div>
+  <div className="ni-table-wrap"><table><thead><tr><th>Address</th><th>Rent</th><th>Rent/m²</th><th>Rooms</th><th>m²</th><th>Status</th></tr></thead><tbody>{rows.map((r:any)=><tr key={r.id}><td>{r.canonical_address||'Unresolved'}<ListingSource url={r.url} sourceId={r.source_id}/></td><td>{money(r.asking_rent_nis)}</td><td>{money(r.rent_per_sqm)}</td><td>{num(r.rooms,1)}</td><td>{num(r.area_sqm,0)}</td><td>{r.status}</td></tr>)}</tbody></table></div>
  </div>;
 }
 function Infrastructure({data}:{data:any}){
