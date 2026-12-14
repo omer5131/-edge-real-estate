@@ -30,15 +30,17 @@ export async function captureInventoryPage(db:DB,scope:any,page:any){
 export async function refreshInventoryDetails(db:DB,scope:any,load:(url:string,feed:boolean)=>Promise<any>,limit:number){
  // Feed and search discovery stay separate. Only a matching fetched detail may enter the verified stream.
  const rows=await db.query(`WITH candidates AS (
- SELECT DISTINCT ON(listing_id) listing_id,source_url,payload,source_observed_at
- FROM edge_yad2_observations WHERE market=$1 AND observation_kind='live_feed'
+ SELECT DISTINCT ON(listing_id) listing_id,source_url,payload,source_observed_at FROM (
+ SELECT listing_id,source_url,payload,source_observed_at FROM edge_yad2_observations WHERE market=$1 AND observation_kind='live_feed'
  AND evidence->>'scope_id'=$2 AND source_observed_at>=now()-interval '14 days'
- ORDER BY listing_id,source_observed_at DESC
+ UNION ALL
+ SELECT listing_id,payload->>'url',payload,NULL::timestamptz FROM yad2_source_records WHERE market=$1 AND scope_id=$2 AND state='awaiting_detail' AND payload->>'url' IS NOT NULL
+ ) candidates_raw ORDER BY listing_id,source_observed_at DESC NULLS LAST
  ) SELECT f.* FROM candidates f
  WHERE NOT EXISTS(SELECT 1 FROM edge_yad2_observations d WHERE d.market=$1 AND d.listing_id=f.listing_id AND d.observation_kind='live_detail'
  AND d.source_observed_at>=now()-interval '7 days'
- AND (d.payload->>'price') IS NOT DISTINCT FROM (f.payload->>'price'))
- ORDER BY f.source_observed_at DESC,f.listing_id LIMIT $3`,[scope.market,scope.id,limit]);
+ AND (f.source_observed_at IS NULL OR (d.payload->>'price') IS NOT DISTINCT FROM (f.payload->>'price')))
+ ORDER BY f.source_observed_at DESC NULLS LAST,f.listing_id LIMIT $3`,[scope.market,scope.id,limit]);
  let saved=0;
  for(const r of rows){
   const raw=await load(yad2Url(r.source_url),false);
