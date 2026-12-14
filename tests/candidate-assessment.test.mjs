@@ -20,8 +20,8 @@ test('independent assessment never equates a high discount with verified evidenc
   assert.equal(by.cached.next_step,'verify_listing');
   assert.equal(by.verified.evidence_score,100);
   assert.equal(by.verified.evidence_grade,'strong');
-  assert.equal(by.no_comps.price_attractiveness,null);
-  assert.equal(by.no_comps.next_step,'recover_source');
+  assert.equal(by['no-comps'].price_attractiveness,null);
+  assert.equal(by['no-comps'].next_step,'recover_source');
   assert.equal(by.rental.price_attractiveness,null);
   assert.equal(by.rental.next_step,'rental_context');
  }finally{await db.close()}
