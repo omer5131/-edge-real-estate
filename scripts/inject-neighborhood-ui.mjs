@@ -210,3 +210,9 @@ resilient=resilient.replace("חיבור מערכת · {date(data.generatedAt)}",
 resilient=resilient.replace("<main>\n","<main>\n        {error&&<div className=\"screening-notice\" role=\"alert\"><span>חלק מנתוני המערכת לא נטענו. ניתן להמשיך למחקר ולניהול.</span><button onClick={load}>נסה שוב</button></div>}\n");
 if(resilient.includes('if(!data&&error)return')||resilient.includes('date(data.generatedAt)'))throw Error('Resilient shell patch mismatch');
 fs.writeFileSync(edgePath,resilient);
+
+ // Candidate analysis uses the same tested calculation engine in the browser.
+ fs.copyFileSync('server/dealEngine.ts','src/components/dealEngine.ts');
+ fs.copyFileSync('server/candidateScenario.ts','src/components/candidateScenario.ts');
+ fs.copyFileSync('ui/CandidateFinancials.tsx','src/components/CandidateFinancials.tsx');
+ fs.copyFileSync('ui/CandidateComparison.tsx','src/components/CandidateComparison.tsx');
