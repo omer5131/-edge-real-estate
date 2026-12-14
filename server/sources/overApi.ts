@@ -70,7 +70,9 @@ function canonical(value: unknown): unknown {
 export function payloadHash(row: unknown): string {
   return createHash('sha256').update(JSON.stringify(canonical(row))).digest('hex');
 }
-export async function overJson(path: string, deadline = Date.now() + 90000): Promise<any> {
+export async function overJson(path: string, deadline = Date.now() + 90000, body?: {sql:string}): Promise<any> {
+  const target = new URL(path, OVER_ORIGIN);
+  if (target.origin !== OVER_ORIGIN || target.username || target.password) throw new Error('Invalid OVER origin');
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     await paceRequest(deadline);
@@ -79,7 +81,7 @@ export async function overJson(path: string, deadline = Date.now() + 90000): Pro
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), Math.min(25000, remaining));
     try {
-      const response = await fetch(new URL(path, OVER_ORIGIN), { signal: controller.signal, headers: { Accept: 'application/json', 'User-Agent': 'EdgeRealEstate/2.0' } });
+      const response = await fetch(target, { method: body ? 'POST' : 'GET', ...(body ? {body:JSON.stringify(body)} : {}), redirect:'error', signal: controller.signal, headers: { Accept: 'application/json', 'User-Agent': 'EdgeRealEstate/2.0', ...(body ? {'Content-Type':'application/json'} : {}) } });
       if (!response.ok) {
         const error = new Error(`OVER HTTP ${response.status} for ${path.split('?')[0]}`);
         if (response.status === 429) {
@@ -102,9 +104,14 @@ export async function overJson(path: string, deadline = Date.now() + 90000): Pro
   throw last;
 }
 export async function archiveRows(id: string, query: string, deadline?: number): Promise<ArchiveRow[]> {
-  const payload = await overJson(`/api/append/${id}/datastore_search_sql?${new URLSearchParams({ sql: query })}`, deadline);
-  if (payload.success !== true || !Array.isArray(payload.result?.records)) throw new Error('Invalid OVER SQL response');
-  const rows = payload.result.records;
+  datasetTable(id);
+  // Documented public read-only POST interface, not a retry of a denied GET.
+  // Authorization failures on this interface remain terminal.
+  const payload = await overJson(`/api/append/${id}/sql`, deadline, {sql:query});
+  if (!payload || payload.success===false || payload.error || payload.truncated===true || payload.result?.truncated===true) throw new Error('OVER SQL failed or returned truncated data; checkpoint retained');
+  const rows = payload.rows ?? payload.records ?? payload.result?.records ?? payload.result?.rows;
+  if (!Array.isArray(rows) || rows.some((r:any)=>!r||typeof r!=='object'||Array.isArray(r))) throw new Error('Invalid OVER SQL response; checkpoint retained');
+  // Empty pages require a valid structured result, not a generic success or auth page.
   rows.forEach(watermark);
   return rows;
 }
