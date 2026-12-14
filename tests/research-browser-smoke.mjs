@@ -60,6 +60,7 @@ try{
  assert.equal(seenFilter,true);
  failRadar=true;
  await page.goto(base+'/#/opps');
+ await page.reload();
  await page.locator('.candidate-mobile article').first().waitFor();
  await page.getByText('חלק מנתוני המערכת לא נטענו.',{exact:false}).waitFor();
  assert.deepEqual(errors,[]);
