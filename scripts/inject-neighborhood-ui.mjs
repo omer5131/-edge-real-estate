@@ -174,3 +174,13 @@ dr=dr.replace(/\{source&&<a className="source-link"[^]*?<\/a>\}/,'<ListingSource
 dr=dr.replace("<td>{x.address||'כתובת חסרה — דורש בירור'}</td>","<td>{x.address||'כתובת חסרה — דורש בירור'}<ListingSource url={x.sourceUrl} /></td>");
 if(!dr.includes('<ListingSource url={source}')||!dr.includes('<ListingSource url={x.sourceUrl}'))throw Error('Deal room source patch mismatch');
 fs.writeFileSync(dealRoomPath,dr);
+
+// Show initial evidence-screening as the primary opportunities workspace.
+fs.copyFileSync('ui/InitialScreening.tsx','src/components/InitialScreening.tsx');
+fs.copyFileSync('ui/initial-screening.css','src/components/initial-screening.css');
+let screeningShell=fs.readFileSync(edgePath,'utf8');
+if(!screeningShell.includes('import InitialScreening from'))screeningShell="import InitialScreening from './components/InitialScreening';\n"+screeningShell;
+screeningShell=screeningShell.replace("onClick={()=>{if(id==='area')location.hash='#/areas';else setTab(id as any)}}","onClick={()=>setTab(id as any)}");
+screeningShell=screeningShell.replace("{tab==='opps'&&<Opportunities items={data.opportunities||[]} onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='opps'&&<InitialScreening/>}");
+if(!screeningShell.includes("{tab==='opps'&&<InitialScreening/>}"))throw Error('Initial screening navigation patch mismatch');
+fs.writeFileSync(edgePath,screeningShell);
