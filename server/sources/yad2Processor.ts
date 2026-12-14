@@ -1,6 +1,7 @@
 import {pipelineDb,pipelineLease,positiveLimit} from './yad2Pipeline.js';
 import {normalizeListing} from './yad2Source.js';
 import {eligibleNewListing} from './yad2Incremental.js';
+import {projectInventoryDetails} from './yad2Inventory.js';
 import {listingWrite,projectLegacy} from './yad2Dataset.js';
 // Offline consumer: no provider imports, API keys, HTTP calls or source checkpoints.
 export async function processYad2(deps:any={}) {
@@ -23,6 +24,8 @@ export async function processYad2(deps:any={}) {
    writes.push({text:`UPDATE yad2_source_records SET state='processed',reason=NULL,processed_at=now() WHERE market=$1 AND listing_id=$2 AND state='ready'`,params:[record.market,record.listing_id]});
    await db.transaction(writes);report.processed++;
   }
+  const enabled=await db.query("SELECT to_regclass('public.edge_yad2_observations') AS ledger");
+  if(enabled[0]?.ledger)report.inventoryProcessed=await projectInventoryDetails(db,limit);
   for(const market of ['sale','rent'])await (deps.projectLegacy??projectLegacy)(market);
  }catch{report.ok=false;report.errors++;report.error='Processing or downstream projection failed; saved records remain available';}
  finally{await lease.release();}return report;
