@@ -16,5 +16,5 @@ export function candidateScenarios(raw:Record<string,unknown>){
  {name:'base',assumptions:base},
  {name:'upside',assumptions:{...base,annualInterestRatePct:Math.max(0,v.interestPct-1),expectedMonthlyRentNis:v.monthlyRent*1.05,annualAppreciationPct:v.appreciationPct+2}}
  ];
- return {modelVersion:candidateScenarioVersion,scenarios:rows.map(r=>{const o=calculateDeal(r.assumptions);return {...r,outputs:{...o,maxPurchasePriceForTargetReturnNis:null}}})};
+ return {modelVersion:candidateScenarioVersion,scenarios:rows.map(r=>{const o=calculateDeal(r.assumptions,{skipTargetSolver:true});return {...r,outputs:{...o,maxPurchasePriceForTargetReturnNis:null}}})};
 }
