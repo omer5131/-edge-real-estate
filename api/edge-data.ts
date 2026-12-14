@@ -7,18 +7,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   const [areas,opportunities,sources,plans,infrastructure]=await Promise.all([
    sql`
     WITH tx AS (
-     SELECT neighborhood_id,
-       count(*) FILTER(WHERE deal_date>=current_date-interval '12 months')::int transactions_12m,
-       percentile_cont(.5) WITHIN GROUP(ORDER BY COALESCE(normalized_pp_sqm,pp_sqm))
-         FILTER(WHERE deal_date>=current_date-interval '12 months') AS median_price_sqm,
-       percentile_cont(.5) WITHIN GROUP(ORDER BY COALESCE(normalized_pp_sqm,pp_sqm))
-         FILTER(WHERE deal_date>=current_date-interval '24 months' AND deal_date<current_date-interval '12 months') p0,
-       percentile_cont(.5) WITHIN GROUP(ORDER BY COALESCE(normalized_pp_sqm,pp_sqm))
-         FILTER(WHERE deal_date>=current_date-interval '36 months' AND deal_date<current_date-interval '24 months') p3,
-       max(deal_date) latest_deal_date
-     FROM comparable_transactions
-     WHERE neighborhood_id IS NOT NULL
-     GROUP BY neighborhood_id
+     SELECT neighborhood_id,transaction_count_12m transactions_12m,median_price_sqm_12m median_price_sqm,price_change_1y,price_change_3y,latest_deal_date,comparison_pool,sample_confidence,data_quality,p25_price_sqm_12m,p75_price_sqm_12m
+     FROM edge_research_area_metrics_v1
     ), rp AS (
      SELECT neighborhood_id,count(*)::int renewal_projects,
        sum(existing_units)::int existing_units,sum(planned_units)::int planned_units
@@ -33,11 +23,11 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     )
     SELECT n.id neighborhood_uuid,n.slug id,n.name_he name,c.name_he city,
       tx.median_price_sqm::float8 avg_price_sqm,
-      CASE WHEN tx.p0>0 AND tx.median_price_sqm>0 THEN 100*(tx.median_price_sqm/tx.p0-1) END::float8 change_1y,
-      CASE WHEN tx.p3>0 AND tx.median_price_sqm>0 THEN 100*(tx.median_price_sqm/tx.p3-1) END::float8 change_3y,
+      tx.price_change_1y change_1y,
+      tx.price_change_3y change_3y,
       coalesce(tx.transactions_12m,0)::int transactions_12m,
-      coalesce(mc.confidence,'insufficient') confidence,
-      coalesce(mc.sample_12m,0)::int sample_size,
+      coalesce(tx.sample_confidence,'insufficient') confidence,
+      coalesce(tx.transactions_12m,0)::int sample_size,tx.comparison_pool,tx.data_quality,tx.p25_price_sqm_12m,tx.p75_price_sqm_12m,
       tx.latest_deal_date,
       CASE WHEN status.renewal_ready THEN coalesce(rp.renewal_projects,0)::int END renewal_projects,
       CASE WHEN status.renewal_ready THEN coalesce(rp.existing_units,0)::int END existing_units,
@@ -50,7 +40,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     JOIN cities c ON c.id=n.city_id
     CROSS JOIN status
     LEFT JOIN tx ON tx.neighborhood_id=n.id
-    LEFT JOIN neighborhood_market_confidence mc ON mc.neighborhood_id=n.id
+    
     LEFT JOIN rp ON rp.neighborhood_id=n.id
     LEFT JOIN rent ON rent.neighborhood_id=n.id
     WHERE n.is_focus=true
