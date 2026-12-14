@@ -1,5 +1,6 @@
 import {unlockerConfig,unlockYad2} from './brightData.js';
 import {parseYad2Html,validatePage,normalizeListing,yad2Url} from './yad2Source.js';
+import {captureInventoryPage,refreshInventoryDetails} from './yad2Inventory.js';
 import {collectionPlan} from './yad2Incremental.js';
 import {pipelineDb,pipelineLease,positiveLimit} from './yad2Pipeline.js';
 // Acquisition owns source access/checkpoints, never research-dataset writes.
@@ -28,10 +29,14 @@ export async function collectYad2(deps:any={}) {
     scope=(await db.query(`UPDATE yad2_crawl_scopes SET cycle_id=$2::uuid,cycle_started_at=now(),
      backfill_started_at=COALESCE(backfill_started_at,now()),cursor_url=url,cycle_pages=0,known_pages=0 WHERE id=$1 RETURNING *`,[scope.id,crawl]))[0];
    }
+   const fullInventory=scope.config?.inventory_mode==='full';
+   if(fullInventory&&(env.YAD2_SOURCE_PERMISSION_CONFIRMED!=='true'||!scope.config?.license_reference))throw Error('Full inventory requires documented source permission; collection disabled');
    const plan=collectionPlan(scope);
-   const context={config:scope.config,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
-   const result:any={id:scope.id,phase:plan.incremental?'incremental':'initial_backfill',completed:false,coverage:'bounded_public_pages'};report.scopes.push(result);
+   const context={config:scope.config,authorized_live:fullInventory,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
+   const result:any={id:scope.id,phase:fullInventory?'full_inventory_cycle':plan.incremental?'incremental':'initial_backfill',completed:false,coverage:fullInventory?'observed_pages_not_market_census':'bounded_public_pages'};report.scopes.push(result);
    let pages=0;
+   // Leave capacity for detail verification even during a long backfill.
+   if(fullInventory&&max-report.requests>=2)report.details=(report.details??0)+await refreshInventoryDetails(db,scope,load,Math.max(1,Math.floor((max-report.requests)/2)));
    while(pages<plan.maxPages) {
     await lease.renew();
     let page=(await db.query('SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL ORDER BY collected_at LIMIT 1',[scope.id,scope.cycle_id]))[0];
@@ -44,7 +49,9 @@ export async function collectYad2(deps:any={}) {
      }
      page=(await db.query(`INSERT INTO yad2_source_pages(scope_id,crawl_id,url,payload,context) VALUES($1,$2::uuid,$3,$4::jsonb,$5::jsonb) RETURNING *`,[scope.id,scope.cycle_id,url,JSON.stringify(payload),JSON.stringify(context)]))[0];report.pages++;
     }
-    for(const raw of page.payload.listings) {
+    if(fullInventory){
+      const captured=await captureInventoryPage(db,scope,page);report.saved+=captured.saved;
+    }else for(const raw of page.payload.listings) {
      if(String(raw.url??'').includes('/yad1/'))continue;
      const {id}=normalizeListing({url:raw.url});
      const existing=(await db.query('SELECT state FROM yad2_source_records WHERE market=$1 AND listing_id=$2',[scope.market,id]))[0];
@@ -65,7 +72,7 @@ export async function collectYad2(deps:any={}) {
     // Restart-safe counts use durable acquisitions, not this execution's counters.
     const acquired=await db.query('SELECT listing_id FROM yad2_source_records WHERE page_id=$1::uuid',[page.id]);
     const knownPages=acquired.length?0:Number(scope.known_pages??0)+1,total=Number(scope.cycle_pages??0)+1,next=page.payload.next_url;
-    const finish=!next||(plan.incremental&&(total>=plan.maxPages||knownPages>=plan.knownPageStop));
+    const finish=!next||(!fullInventory&&plan.incremental&&(total>=plan.maxPages||knownPages>=plan.knownPageStop));
     const checkpoint=finish?{
      text:`UPDATE yad2_crawl_scopes SET last_completed_at=cycle_started_at,backfill_completed_at=COALESCE(backfill_completed_at,now()),
       cycle_id=NULL,cursor_url=NULL,cycle_started_at=NULL,cycle_pages=0,known_pages=0,last_error=NULL WHERE id=$1`,params:[scope.id]
@@ -75,6 +82,7 @@ export async function collectYad2(deps:any={}) {
     await db.transaction(writes);pages++;scope={...scope,cursor_url:next,cycle_pages:total,known_pages:knownPages};
     if(finish){result.completed=true;result.discovery_truncated=!!next;break;}
    }
+   if(fullInventory&&report.requests<max)report.details=(report.details??0)+await refreshInventoryDetails(db,scope,load,Math.max(1,Math.min(max-report.requests,5)));
   }
  }catch(error) {
   report.ok=false;report.error=error instanceof Error?error.message:'Collection failed';

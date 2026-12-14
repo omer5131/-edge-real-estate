@@ -10,12 +10,12 @@ function recordsFrom(payload:any):Record<string,unknown>[] {
     if(Array.isArray(payload?.[key])) return payload[key];
     if(Array.isArray(payload?.result?.[key])) return payload.result[key];
   }
-  return [];
+  throw new Error('Invalid OVER result envelope; checkpoint retained');
 }
 
 async function json(url:string,retries=3){
   let last:any;
-  const origins=['https://www.over.org.il','https://over.org.il'];
+  const origins=[OVER];
   const original=new URL(url);
   for(const origin of origins){
     const candidate=new URL(original.pathname+original.search,origin).toString();
@@ -24,9 +24,10 @@ async function json(url:string,retries=3){
       const timeout=setTimeout(()=>controller.abort(),25000);
       try{
         const response=await fetch(candidate,{headers:{'user-agent':'EdgeRealEstate/1.0','accept':'application/json'},signal:controller.signal});
-        if(!response.ok) throw new Error(`OVER ${response.status}: ${candidate}`);
+        if(!response.ok) throw Object.assign(new Error(`OVER ${response.status}: ${original.pathname}`),{terminal:![408,500,502,503,504].includes(response.status),httpStatus:response.status});
         return await response.json();
-      }catch(e){
+      }catch(e:any){
+        if(e?.terminal)throw e;
         last=e;
         if(attempt<retries) await new Promise(r=>setTimeout(r,750*(attempt+1)));
       }finally{clearTimeout(timeout);}
@@ -142,6 +143,7 @@ export async function discoverTargetParcels(runId:string){
     if(used>=maxLookups) break;
     let next=Number(rule.next_number||1);
     const attempts=Math.min(3,maxLookups-used);
+    let failure:string|null=null;
     for(let i=0;i<attempts;i++,next++,used++){
       try{
         const u=new URL('/api/nadlan/address',OVER);
@@ -173,7 +175,14 @@ export async function discoverTargetParcels(runId:string){
           `;
           if(!before.length) inserted++;
         }
-      }catch(e){errors++;}
+      }catch(e:any){errors++;failure=String(e?.message??e);break;}
+    }
+    if(failure){
+      await sql`INSERT INTO etl_checkpoints(source_id,job_key,cursor,status,last_started_at,last_error_at,last_error,updated_at)
+      VALUES('over_nadlan',${'street:'+String(rule.rule_key)},${JSON.stringify({next_number:next})}::jsonb,'failed',now(),now(),${failure},now())
+      ON CONFLICT(source_id,job_key) DO UPDATE SET cursor=EXCLUDED.cursor,status='failed',last_error_at=now(),last_error=EXCLUDED.last_error,updated_at=now()`;
+      if(/OVER (401|403|429):/.test(failure))break;
+      continue;
     }
     await sql`
       INSERT INTO etl_checkpoints(source_id,job_key,cursor,status,last_started_at,last_success_at,last_error,updated_at)
@@ -204,6 +213,7 @@ export async function ingestTargetParcelDeals(runId:string){
       const cutoff=incremental
         ? new Date(new Date(String(t.last_deals_sync_at)).getTime()-2*86400000).toISOString().slice(0,10)
         : '2022-01-01';
+      let complete=false;
       for(let offset=0;offset<1000;offset+=PAGE_SIZE){
         const u=new URL(`/api/nadlan/parcel/${t.gush}/${t.helka}/deals`,OVER);
         u.searchParams.set('limit',String(PAGE_SIZE));
@@ -211,7 +221,7 @@ export async function ingestTargetParcelDeals(runId:string){
         u.searchParams.set('date_from',cutoff);
         const payload=await json(u.toString(),2);
         const rows=recordsFrom(payload);
-        if(!rows.length) break;
+        if(!rows.length){complete=true;break;}
         fetched+=rows.length;
         let recentRows=0;
         for(const row of rows){
@@ -223,13 +233,15 @@ export async function ingestTargetParcelDeals(runId:string){
         }
         // OVER currently returns newest parcel deals first. If an incremental page is
         // entirely older than the overlap, historical paging can stop safely.
-        if(incremental&&recentRows===0) break;
-        if(rows.length<PAGE_SIZE) break;
+        if(incremental&&recentRows===0){complete=true;break;}
+        if(rows.length<PAGE_SIZE){complete=true;break;}
       }
+      if(!complete)throw new Error('Parcel page cap reached; last successful checkpoint retained');
       await sql`UPDATE target_parcels SET last_deals_sync_at=now() WHERE id=${Number(t.target_id)}`;
     }catch(e){
       errors++;
       console.error('target parcel deals failed',t.gush,t.helka,e);
+      if(/OVER (401|403|429):/.test(String(e)))break;
     }
   }
   return {fetched,inserted,updated,errors};
@@ -274,7 +286,7 @@ export async function enrichRecentParcels(runId:string){
         await sql`UPDATE parcels SET stat_area_id=${statId}::uuid,raw_record_id=${rawId},observed_at=now() WHERE id=${String(p.id)}::uuid`;
       }
       updated++;
-    }catch(e){errors++;console.error('parcel enrichment failed',p.gush,p.helka,e);}
+    }catch(e){errors++;console.error('parcel enrichment failed',p.gush,p.helka,e);if(/OVER (401|403|429):/.test(String(e)))break;}
   }
   return {fetched,inserted:0,updated,errors};
 }

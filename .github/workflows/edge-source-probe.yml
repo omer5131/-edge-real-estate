@@ -1,0 +1,26 @@
+name: Edge source access probe
+on:
+  push:
+    branches: [edge-data-pipeline-quality]
+    paths:
+      - 'scripts/probe-over-access.mjs'
+      - 'server/sources/overApi.ts'
+      - '.github/workflows/edge-source-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edge-source-probe
+  cancel-in-progress: false
+jobs:
+  over-public-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/probe-over-access.mjs

@@ -153,3 +153,34 @@ let workflowShell=fs.readFileSync(edgePath,'utf8');
 workflowShell=workflowShell.replace("setProperty(current=>current?.id===parts[1]?current:({id:parts[1],address:'טוען נכס…'} as any));setTabState('property');","const listingId=parts[1].split('?')[0];setProperty(current=>current?.id===listingId?current:({id:listingId,address:'טוען נכס…'} as any));setTabState('property');");
 workflowShell=workflowShell.replace("location.hash!=='#/property/'+property.id","!location.hash.startsWith('#/property/'+property.id)");
 fs.writeFileSync(edgePath,workflowShell);
+
+
+// Source references are always visible on listing results. Area Intelligence lives under Research.
+fs.copyFileSync('ui/ListingSource.tsx','src/components/ListingSource.tsx');
+fs.copyFileSync('ui/listing-source.css','src/components/listing-source.css');
+let finalShell=fs.readFileSync(edgePath,'utf8');
+if(!finalShell.includes("import ListingSource from"))finalShell="import ListingSource from './components/ListingSource';\n"+finalShell;
+finalShell=finalShell.replace("['area','אזור',Layers3],","");
+finalShell=finalShell.replace("score:number|null;last_seen_at:string|null;","score:number|null;last_seen_at:string|null;url?:string|null;source_id?:string;source_listing_id?:string;");
+finalShell=finalShell.replace('<button className="opp-card" key={x.id} onClick={()=>onOpen(x)}>','<article className="opp-card" key={x.id}><button className="opp-card-open" onClick={()=>onOpen(x)}>');
+finalShell=finalShell.replace('</button>)}</div>\n    <div className="table-wrap opp-table">','</button><ListingSource url={x.url} sourceId={x.source_id}/></article>)}</div>\n    <div className="table-wrap opp-table">');
+finalShell=finalShell.replace('<td><strong>{x.address}</strong><small>{x.neighborhood}, {x.city}</small></td>','<td><strong>{x.address}</strong><small>{x.neighborhood}, {x.city}</small><ListingSource url={x.url} sourceId={x.source_id}/></td>');
+if(!finalShell.includes('<article className="opp-card"')||!finalShell.includes('</article>)}</div>\n    <div className="table-wrap opp-table">')||!finalShell.includes('<ListingSource url={x.url}')||finalShell.includes("['area','אזור',Layers3]"))throw Error('Listing source and research navigation patch mismatch');
+fs.writeFileSync(edgePath,finalShell);
+const dealRoomPath='src/components/DealRoom.tsx';
+let dr=fs.readFileSync(dealRoomPath,'utf8');
+if(!dr.includes('import ListingSource from'))dr="import ListingSource from './ListingSource';\n"+dr;
+dr=dr.replace(/\{source&&<a className="source-link"[^]*?<\/a>\}/,'<ListingSource url={source} sourceId={legacy.source_id}/>');
+dr=dr.replace("<td>{x.address||'כתובת חסרה — דורש בירור'}</td>","<td>{x.address||'כתובת חסרה — דורש בירור'}<ListingSource url={x.sourceUrl} /></td>");
+if(!dr.includes('<ListingSource url={source}')||!dr.includes('<ListingSource url={x.sourceUrl}'))throw Error('Deal room source patch mismatch');
+fs.writeFileSync(dealRoomPath,dr);
+
+// Show initial evidence-screening as the primary opportunities workspace.
+fs.copyFileSync('ui/InitialScreening.tsx','src/components/InitialScreening.tsx');
+fs.copyFileSync('ui/initial-screening.css','src/components/initial-screening.css');
+let screeningShell=fs.readFileSync(edgePath,'utf8');
+if(!screeningShell.includes('import InitialScreening from'))screeningShell="import InitialScreening from './components/InitialScreening';\n"+screeningShell;
+screeningShell=screeningShell.replace("onClick={()=>{if(id==='area')location.hash='#/areas';else setTab(id as any)}}","onClick={()=>setTab(id as any)}");
+screeningShell=screeningShell.replace("{tab==='opps'&&<Opportunities items={data.opportunities||[]} onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='opps'&&<InitialScreening/>}");
+if(!screeningShell.includes("{tab==='opps'&&<InitialScreening/>}"))throw Error('Initial screening navigation patch mismatch');
+fs.writeFileSync(edgePath,screeningShell);

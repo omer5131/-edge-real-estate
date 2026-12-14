@@ -9,6 +9,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control','no-store');
   try {
     const authorized = !!process.env.CRON_SECRET && req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
+    if(req.method==='GET'&&req.query.mode==='city-sync-status'){
+      return res.json({scope:['4000','7400','7900'],states:await queryDatabase('SELECT * FROM edge_over_city_sync_state ORDER BY city_code'),observations:await queryDatabase('SELECT city_code,count(*)::int count,max(source_first_seen) latest_source_seen FROM edge_over_city_observations GROUP BY city_code ORDER BY city_code')});
+    }
     if(req.query.mode==='semantics') {
       const states=await queryDatabase('SELECT dataset_id,status,row_count,last_checked_at,last_success_at,last_error,enabled,cursor FROM over_datasets');
       const definitions=researchCatalog.filter(d=>!req.query.dataset||d.slug===req.query.dataset||d.id===req.query.dataset);
@@ -34,6 +37,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'POST') {
       if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ error: 'unauthorized' });
       const { action, datasetId, sourceTable, filters, dateColumn } = req.body ?? {};
+      if(action==='sync_city_deals'){
+        const {runOverCitySync}=await import('../server/sources/overCityDeals.js');
+        const report=await runOverCitySync({city:typeof req.body?.city==='string'?req.body.city:undefined});
+        return res.status(report.ok?200:502).json(report);
+      }
       if (action === 'sync') {
         const report = await runOverDatasets({ datasetId });
         return res.status(report.ok ? 200 : 502).json(report);

@@ -8,6 +8,26 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
    if(!['sale','rent'].includes(String(q.market)))return res.status(400).json({error:'market_required'});
    return res.json({rows:await queryDatabase('SELECT * FROM yad2_listing_changes WHERE market=$1 AND listing_id=$2 ORDER BY id DESC LIMIT 500',[q.market,q.history])});
   }
+  if(q.view==='discovery'){
+   const params:any[]=[];
+   const where=["state='awaiting_detail'","scope_id IN (SELECT id FROM yad2_crawl_scopes WHERE enabled)"];
+   const add=(expr:string,value:any)=>{params.push(value);where.push(expr.replace('?', '$'+params.length));};
+   for(const f of ['market','city','neighborhood'])if(typeof q[f]==='string'&&q[f])add(f+'=?',q[f]);
+   for(const [param,col,op] of [['minPrice','price','>='],['maxPrice','price','<='],['minRooms','rooms','>='],['maxRooms','rooms','<='],['minArea','area_sqm','>='],['maxArea','area_sqm','<=']]){
+    if(q[param]!==undefined){const v=Number(q[param]);if(!Number.isFinite(v))return res.status(400).json({error:'invalid_filter'});add(col+op+'?',v);}
+   }
+   if(typeof q.search==='string')add("concat_ws(' ',address,city,neighborhood) ILIKE ?",'%'+q.search+'%');
+   if(q.priceDrops==='true'||q.status)return res.status(400).json({error:'verified_inventory_filter_not_available_for_discovery'});
+   const limit=Math.min(200,Math.max(1,Number(q.limit)||50)),offset=Math.max(0,Number(q.offset)||0);
+   if(!Number.isInteger(limit)||!Number.isInteger(offset))return res.status(400).json({error:'invalid_pagination'});
+   const clause='WHERE '+where.join(' AND ');
+   const select="SELECT *, NULL::text published_at, NULL::timestamptz first_seen_at, NULL::timestamptz last_seen_at, 'awaiting_detail'::text status FROM edge_yad2_discovery_references_v1 ";
+   const [rows,count]=await Promise.all([
+    queryDatabase(select+clause+' ORDER BY collected_at DESC,market,listing_id LIMIT $'+(params.length+1)+' OFFSET $'+(params.length+2),[...params,limit,offset]),
+    queryDatabase('SELECT count(*)::int total FROM edge_yad2_discovery_references_v1 '+clause,params)
+   ]);
+   return res.json({rows,total:count[0].total,limit,offset,view:'discovery',coverage:'not_verified_active_inventory'});
+  }
   // Keep history, but the live research feed must age out of the requested window.
   const where:string[]=["published_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND published_at >= to_char(current_date - 30, 'YYYY-MM-DD') AND published_at <= to_char(current_date, 'YYYY-MM-DD')", "EXISTS(SELECT 1 FROM yad2_crawl_scopes s WHERE s.enabled AND s.market=yad2_dataset.market AND s.config->'city_names' ? yad2_dataset.city)"];const params:any[]=[];
   const add=(expr:string,value:any)=>{params.push(value);where.push(expr.replace('?',`$${params.length}`));};

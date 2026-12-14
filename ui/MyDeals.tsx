@@ -1,3 +1,4 @@
+import ListingSource from './ListingSource';
 import {useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,ArrowUpDown,ClipboardList,RefreshCw} from 'lucide-react';
 
@@ -29,7 +30,7 @@ export default function MyDeals({onOpen}:{onOpen:(x:OpenItem)=>void}){
       <div className="pipeline-meta"><span>{d.area_sqm??'—'} מ״ר</span><span>{d.rooms??'—'} חד׳</span><span>קומה {d.floor??'—'}</span></div>
       <div className="pipeline-status"><span>Next: {d.next_action||'לא הוגדר'}</span>{Number(d.issue_count)>0&&<em>{d.issue_count} issues</em>}</div>
       <div className="pipeline-bottom"><span>{d.scenario_outputs?.irrPct!=null?'IRR '+d.scenario_outputs.irrPct+'%':'אין תרחיש'}</span><span>{dt(d.last_activity_at)}</span></div>
-    </button></article>)}</div></section>)}
+    </button><ListingSource url={d.url} sourceId={d.source_id}/></article>)}</div></section>)}
   </div>)}
  </div>;
 }

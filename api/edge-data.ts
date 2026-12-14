@@ -76,7 +76,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
        max(deal_date) latest_comp_date
      FROM comparable_transactions WHERE neighborhood_id IS NOT NULL GROUP BY neighborhood_id
     )
-    SELECT l.id::text id,l.canonical_address address,n.slug neighborhood_id,n.name_he neighborhood,c.name_he city,
+    SELECT l.id::text id,l.source_id,l.source_listing_id,l.url,l.canonical_address address,n.slug neighborhood_id,n.name_he neighborhood,c.name_he city,
      s.asking_price_nis::float8 asking_price,s.area_sqm::float8 sqm,s.rooms::float8 rooms,s.floor::text floor,
      CASE WHEN s.area_sqm>0 THEN (s.asking_price_nis/s.area_sqm)::float8 END price_sqm,
      CASE WHEN s.area_sqm>0 AND comps.comp_pp_sqm>0 THEN (s.area_sqm*comps.comp_pp_sqm)::float8 END adjusted_value,
