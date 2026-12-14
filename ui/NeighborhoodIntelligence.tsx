@@ -9,7 +9,7 @@ type NeighborhoodMapRow={
  deal_heat:number|null;investment_score:number|null;confidence_score:number|null;confidence_level:string|null;
  coverage_pct:number|null;deal_count:number;transaction_count_12m:number;median_price_sqm_12m:number|null;
  price_change_1y:number|null;renewal_expansion_ratio:number|null;estimated_gross_yield:number|null;
- average_wage:number|null;net_internal_migration:number|null;construction_starts:number|null;parcel_count?:number;parcel_geometry_count?:number;geometry:any|null;
+ average_wage:number|null;net_internal_migration:number|null;construction_starts:number|null;parcel_count?:number;parcel_geometry_count?:number;geometry:any|null;comparison_pool?:string|null;latest_deal_date?:string|null;data_quality?:string;p25_price_sqm_12m?:number|null;p75_price_sqm_12m?:number|null;transaction_count_36m?:number;transaction_count_60m?:number;
 };
 type CityMapRow={city_id:string;settlement_code:string;name_he:string;name_en:string|null;geometry:any|null;transaction_count_12m:number;median_deal_amount_12m:number|null;median_price_sqm_12m:number|null;price_change_1y:number|null;latest_transaction_date:string|null;has_transaction_data:boolean};
 type ParcelMapRow={id:string;gush:number;helka:number;suffix:string;lon:number|null;lat:number|null;geometry:any|null;transaction_count:number;latest_transaction_date:string|null};
@@ -250,12 +250,12 @@ function Overview({current,summary}:{current:NeighborhoodMapRow;summary:Summary|
  const cards=[
   ['Executed price / m²',money(current.median_price_sqm_12m),'transactions'],
   ['1Y executed price change',pct(current.price_change_1y),'transactions'],
-  ['Gross yield',current.estimated_gross_yield==null?'—':num(current.estimated_gross_yield)+'%','sale + rent listings'],
+  ['טווח רבעונים למ״ר',current.p25_price_sqm_12m==null?'מדגם קטן מדי':money(current.p25_price_sqm_12m)+' – '+money(current.p75_price_sqm_12m),'25%–75% · עסקאות סגורות'],
   ['Renewal expansion',current.renewal_expansion_ratio==null?'—':num(current.renewal_expansion_ratio,2)+'x','renewal projects'],
   ['City wage context',money(current.average_wage),'municipality inheritance'],
   ['Net migration',current.net_internal_migration==null?'—':num(current.net_internal_migration,0),'municipality inheritance'],
   ['Construction starts',current.construction_starts==null?'—':num(current.construction_starts,0),'municipality inheritance'],
-  ['12M transactions',String(current.transaction_count_12m||0),'comparable transactions']
+  ['עסקאות שנקלטו ב־12 חודשים',String(current.transaction_count_12m??0),current.comparison_pool==='archive'?'ארכיון OVER':current.comparison_pool==='canonical'?'מאגר קנוני':'כיסוי חסר'],['עסקאות 36 / 60 חודשים',String(current.transaction_count_36m??0)+' / '+String(current.transaction_count_60m??0),'מדגם היסטורי, לא כיסוי מלא']
  ];
  const positives:string[]=[];const watchouts:string[]=[];
  if(current.price_change_1y!=null&&current.price_change_1y>3)positives.push('Executed prices show positive 1Y momentum.');
@@ -263,14 +263,14 @@ function Overview({current,summary}:{current:NeighborhoodMapRow;summary:Summary|
  if(current.deal_heat!=null&&current.deal_heat>=60)positives.push('Current scored listings show above-neutral deal heat.');
  if((current.coverage_pct??0)<60)watchouts.push('Score coverage is below the minimum required for a full investment score.');
  if((current.transaction_count_12m??0)<8)watchouts.push('Recent transaction sample is small; price metrics have limited confidence.');
- if(current.estimated_gross_yield==null)watchouts.push('Rental yield evidence is not yet sufficient.');
+ if(current.data_quality==='stale')watchouts.push('עסקאות אחרונות ישנות מ־90 יום. אין להציג כנתוני שוק עדכניים.');if(current.estimated_gross_yield==null)watchouts.push('אין תשואה מבוססת שכירות מאומתת.');
  return <div className="ni-section">
-  <div className="ni-block ni-summary"><h3>Executive summary</h3><div className="ni-summary-cols"><div><b>Signals</b>{positives.length?positives.map(x=><p key={x}>+ {x}</p>):<p>No strong positive signal is asserted without sufficient evidence.</p>}</div><div><b>Watch-outs</b>{watchouts.length?watchouts.map(x=><p key={x}>– {x}</p>):<p>No major data-quality watch-out detected.</p>}</div></div></div>
+  <div className="ni-callout">עסקה אחרונה: {current.latest_deal_date?String(current.latest_deal_date).slice(0,10):'לא ידוע'} · {current.data_quality==='stale'?'מדגם היסטורי ישן':current.data_quality==='insufficient'?'אין מספיק עסקאות':'מדגם היסטורי'} · מאגר אחד לכל שכונה, ללא חיבור כפול של ארכיונים.</div><div className="ni-block ni-summary"><h3>תמצית מחקר</h3><div className="ni-summary-cols"><div><b>Signals</b>{positives.length?positives.map(x=><p key={x}>+ {x}</p>):<p>No strong positive signal is asserted without sufficient evidence.</p>}</div><div><b>Watch-outs</b>{watchouts.length?watchouts.map(x=><p key={x}>– {x}</p>):<p>No major data-quality watch-out detected.</p>}</div></div></div>
   <div className="ni-kpis">{cards.map(([label,value,source])=><div key={label}><span>{label}</span><strong>{value}</strong><small>{source}</small></div>)}</div>
   <div className="ni-block">
-   <h3>Why this score</h3>
+   <h3>מדדי הקשר קיימים</h3><p>מדדים שאינם ממאגר העסקאות המאוחד מוצגים לפי תאריך ומקור; ציון אזורי ישן לא משמש להחלטת השקעה.</p>
    <div className="ni-metric-list">{Array.from(metrics.values()).slice(0,12).map((m:any)=><div key={m.metric_key}>
-    <span><b>{m.metric_key.replaceAll('_',' ')}</b><small>{(m.source_datasets||[]).join(', ')||'derived'} · n={m.sample_count??'—'}</small></span>
+    <span><b>{m.metric_key.replaceAll('_',' ')}</b><small>{(m.source_datasets||[]).join(', ')||'derived'} · n={m.sample_count??'—'} · {String(m.as_of_date||'').slice(0,10)}</small></span>
     <span>{m.numeric_value==null?'—':num(m.numeric_value,2)}<em>{Math.round(Number(m.confidence||0)*100)}% conf.</em></span>
    </div>)}</div>
   </div>
@@ -278,29 +278,29 @@ function Overview({current,summary}:{current:NeighborhoodMapRow;summary:Summary|
  </div>;
 }
 function Market({data}:{data:any}){
- const history=data?.history||[];const rolling=data?.rolling||{};const cbs=(data?.cbsProfile||[]).slice(-1)[0]||{};
+ const history=data?.history||[];const rolling=data?.rolling||{};const inventory=data?.inventory||{};const cbs=(data?.cbsProfile||[]).slice(-1)[0]||{};
  const points=(field:string)=>{
   const valid=history.filter((r:any)=>Number(r[field])>0);if(valid.length<2)return '';
   const vals=valid.map((r:any)=>Number(r[field]));const lo=Math.min(...vals),hi=Math.max(...vals);
-  return vals.map((v:number,i:number)=>`${(i/(vals.length-1))*100},${42-(v-lo)/(hi-lo||1)*34}`).join(' ');
+  const ts=valid.map((r:any)=>new Date(r.period_start).getTime());const t0=ts[0],t1=ts[ts.length-1];return vals.map((v:number,i:number)=>`${(ts[i]-t0)/(t1-t0||1)*100},${42-(v-lo)/(hi-lo||1)*34}`).join(' ');
  };
  return <div className="ni-section">
   <div className="ni-kpis">
    <div><span>Executed median ₪/m²</span><strong>{money(rolling.median_executed_price_sqm)}</strong><small>{rolling.executed_transaction_count??0} transactions · rolling 12m</small></div>
-   <div><span>Current asking ₪/m²</span><strong>{money(rolling.median_asking_price_sqm)}</strong><small>{rolling.active_sale_listing_count??0} active listings</small></div>
-   <div><span>Ask vs executed</span><strong>{pct(rolling.asking_to_executed_premium_pct)}</strong><small>median asking / executed</small></div>
-   <div><span>Transaction confidence</span><strong>{rolling.transaction_confidence==null?'—':Math.round(Number(rolling.transaction_confidence)*100)+'%'}</strong><small>sample-based confidence</small></div>
+   <div><span>מודעות מכירה שהתגלו</span><strong>{inventory.sale_discovered??'—'}</strong><small>{inventory.sale_verified??'—'} אומתו כפעילות · אין כיסוי מלא</small></div>
+   <div><span>שכירות מבוקשת במדגם גילוי</span><strong>{money(inventory.indicative_discovered_rent)}</strong><small>{inventory.indicative_rent_sample??0} דירות · לא שכירות חוזית</small></div>
+   <div><span>מקור ואיכות המדגם</span><strong>{rolling.comparison_pool==='archive'?'ארכיון OVER':rolling.comparison_pool==='canonical'?'קנוני':'חסר'}</strong><small>{rolling.latest_deal_date?String(rolling.latest_deal_date).slice(0,10):'לא ידוע'} · {rolling.data_quality==='stale'?'ישן מ־90 יום':rolling.data_quality==='insufficient'?'מדגם קטן':'היסטורי'}</small></div>
    <div><span>3M transaction velocity</span><strong>{rolling.transaction_count_3m??0}</strong><small>executed deals in last 3 months</small></div>
-   <div><span>Months of inventory</span><strong>{rolling.months_of_sale_inventory==null?'—':num(rolling.months_of_sale_inventory,1)}</strong><small>active listings / monthly 12M transaction pace</small></div>
+   <div><span>טווח רבעונים למ״ר</span><strong>{rolling.p25_executed_price_sqm==null?'—':money(rolling.p25_executed_price_sqm)+'–'+money(rolling.p75_executed_price_sqm)}</strong><small>25%–75% · מדגם היסטורי</small></div>
   </div>
-  <div className="ni-block"><h3>Market trend</h3>
-   <div className="ni-chart-legend"><span>Executed ₪/m²</span><span>Current/historical asking ₪/m²</span></div>
+  <div className="ni-block"><h3>מגמת עסקאות רבעונית</h3><p>רבעון עם פחות מחמש עסקאות לא מקבל חציון. נתוני מבוקש היסטוריים אינם זמינים.</p>
+   <div className="ni-chart-legend"><span>Executed ₪/m²</span></div>
    <svg className="ni-trend-chart" viewBox="0 0 100 48" preserveAspectRatio="none">
     {points('median_executed_price_sqm')&&<polyline points={points('median_executed_price_sqm')} fill="none" stroke="currentColor" strokeWidth="1.8"/>}
     {points('median_asking_price_sqm')&&<polyline points={points('median_asking_price_sqm')} fill="none" stroke="gray" strokeWidth="1.3" strokeDasharray="3 2"/>}
    </svg>
   </div>
-  <div className="ni-table-wrap"><table><thead><tr><th>Month</th><th>Tx</th><th>Executed ₪/m²</th><th>Sale listings</th><th>Asking ₪/m²</th><th>Ask premium</th></tr></thead><tbody>{history.slice().reverse().slice(0,36).map((r:any)=><tr key={r.period_start}><td>{String(r.period_start).slice(0,7)}</td><td>{r.executed_transaction_count}</td><td>{money(r.median_executed_price_sqm)}</td><td>{r.active_sale_listing_count}</td><td>{money(r.median_asking_price_sqm)}</td><td>{pct(r.asking_to_executed_premium_pct)}</td></tr>)}</tbody></table></div>
+  <div className="ni-table-wrap"><table><thead><tr><th>תחילת רבעון</th><th>עסקאות שנקלטו</th><th>חציון למ״ר</th></tr></thead><tbody>{history.slice().reverse().slice(0,36).map((r:any)=><tr key={r.period_start}><td>{String(r.period_start).slice(0,7)}</td><td>{r.executed_transaction_count}</td><td>{money(r.median_executed_price_sqm)}</td></tr>)}</tbody></table></div>
   <div className="ni-block"><div className="ni-block-title-row"><h3>CBS profile</h3>{cbs.observation_year&&<span className={'ni-data-badge '+(cbs.profile_quality||'provisional')}>{cbs.profile_quality||'provisional'} · {cbs.safe_for_score?'score-safe':'context-only'}</span>}</div>{cbs.observation_year?<div className="ni-kpis">
    <div><span>Population</span><strong>{cbs.population==null?'—':Math.round(cbs.population).toLocaleString()}</strong><small>CBS {cbs.observation_year}</small></div>
    <div><span>Population growth</span><strong>{pct(cbs.population_growth_from_2022_pct)}</strong><small>2022 → 2024</small></div>
