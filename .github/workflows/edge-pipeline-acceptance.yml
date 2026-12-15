@@ -1,7 +1,7 @@
 name: Edge pipeline acceptance
 on:
   push:
-    branches: [edge-data-pipeline-quality]
+    branches: [edge-data-pipeline-quality, edge-unified-research]
     paths:
       - 'server/**'
       - 'api/**'
@@ -10,6 +10,10 @@ on:
       - 'scripts/**'
       - 'db/**'
       - 'tests/source-quality.test.mjs'
+      - 'tests/candidate-assessment.test.mjs'
+      - 'tests/candidate-scenario.test.mjs'
+      - 'tests/deal-engine.test.mjs'
+      - 'tests/research-browser-smoke.mjs'
       - '.github/workflows/edge-pipeline-acceptance.yml'
   workflow_dispatch:
 permissions:
@@ -31,12 +35,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
-      - run: node --test tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
+      - run: node --test tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
       - run: npm run build
       - run: |
           grep -q 'ListingSource url={x.url}' src/EdgeP1.tsx
+          grep -q '<InvestmentHome areas=' src/EdgeP1.tsx
+          grep -q 'candidate-mobile' src/components/InitialScreening.tsx
+          grep -q 'evidence_score' src/components/CandidateProfile.tsx
+          grep -q 'CandidateFinancials' src/components/CandidateProfile.tsx
+          grep -q 'CandidateComparison' src/components/InitialScreening.tsx
           ! grep -q "\['area','אזור',Layers3\]" src/EdgeP1.tsx
           ! grep -q 'className="ni-launch-wrap"' src/components/NeighborhoodIntelligence.tsx
           grep -q 'href="#/areas"' src/components/Research.tsx
           grep -q 'ListingSource url={source}' src/components/DealRoom.tsx
           node --input-type=module -e "import fs from 'node:fs';import vm from 'node:vm';const h=fs.readFileSync('public/yad2.html','utf8');new vm.Script(h.split('<script type=\"module\">')[1].split('</script>')[0]);"
+
+      - name: Browser smoke (isolated fixtures)
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          npm run preview -- --port 4173 > /tmp/edge-preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node tests/research-browser-smoke.mjs

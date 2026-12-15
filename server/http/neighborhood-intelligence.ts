@@ -14,12 +14,12 @@ async function summary(neighborhoodId:string){
  const [rows,metrics,datasets]=await Promise.all([
   queryDatabase(`
    SELECT n.id::text neighborhood_id,n.slug,n.name_he,n.name_en,c.name_he city,c.settlement_code,
-    m.score_version,m.deal_heat::float8,m.investment_score::float8,m.confidence_score::float8,m.confidence_level,
-    m.coverage_pct::float8,m.deal_count,m.transaction_count_12m,m.median_price_sqm_12m::float8,m.price_change_1y::float8,
-    m.population_growth_22_24::float8,m.renewal_expansion_ratio::float8,m.estimated_gross_yield::float8,
+    m.score_version,NULL::float8 deal_heat,NULL::float8 investment_score,m.confidence_score::float8,m.confidence_level,
+    m.coverage_pct::float8,m.deal_count,a.transaction_count_12m,a.median_price_sqm_12m,a.price_change_1y,a.latest_deal_date,a.comparison_pool,a.data_quality,a.p25_price_sqm_12m,a.p75_price_sqm_12m,a.median_deal_amount_12m,a.transaction_count_36m,a.transaction_count_60m,
+    m.population_growth_22_24::float8,m.renewal_expansion_ratio::float8,NULL::float8 estimated_gross_yield,
     m.average_wage::float8,m.net_internal_migration::float8,m.construction_starts::float8,m.updated_at
    FROM neighborhoods n JOIN cities c ON c.id=n.city_id
-   LEFT JOIN neighborhood_map_cache m ON m.neighborhood_id=n.id WHERE n.id=$1
+   LEFT JOIN neighborhood_map_cache m ON m.neighborhood_id=n.id LEFT JOIN edge_research_area_metrics_v1 a ON a.neighborhood_id=n.id WHERE n.id=$1
   `,[neighborhoodId]),
   queryDatabase(`
    SELECT DISTINCT ON(metric_key) metric_key,numeric_value::float8,text_value,sample_count,confidence::float8,
@@ -35,19 +35,11 @@ async function summary(neighborhoodId:string){
    GROUP BY dataset_slug,source_grain ORDER BY dataset_slug
   `,[neighborhoodId])
  ]);
- return {neighborhood:rows[0]||null,metrics,datasets};
+ return {neighborhood:rows[0]||null,metrics:metrics.filter((m:any)=>!['median_price_sqm_12m','price_change_1y','transaction_count_12m','deal_score_adjusted','estimated_gross_yield'].includes(m.metric_key)),datasets};
 }
 
 async function transactions(neighborhoodId:string){
- return queryDatabase(`
-  SELECT ct.id::text,ct.deal_date,ct.amount_nis::float8,ct.area_sqm::float8,ct.rooms::float8,
-   ct.pp_sqm::float8,ct.normalized_pp_sqm::float8,ct.ownership_fraction::float8,
-   ct.is_comparable,ct.exclusion_reason,e.mapping_method,e.mapping_confidence::float8
-  FROM dataset_neighborhood_evidence e
-  JOIN comparable_transactions ct ON ct.id::text=e.source_record_id
-  WHERE e.neighborhood_id=$1 AND e.dataset_slug='transactions'
-  ORDER BY ct.deal_date DESC LIMIT 1000
- `,[neighborhoodId]);
+ return queryDatabase("SELECT reference id,deal_date,amount_nis::float8,area_sqm::float8,rooms::float8,price_sqm::float8 pp_sqm,price_sqm::float8 normalized_pp_sqm,1::float8 ownership_fraction,true is_comparable,NULL::text exclusion_reason,comparison_pool mapping_method,NULL::float8 mapping_confidence,address,source_id,comparison_pool FROM edge_research_sales_v1 WHERE neighborhood_id=$1 ORDER BY deal_date DESC LIMIT 1000",[neighborhoodId]);
 }
 
 async function parcels(neighborhoodId:string){
@@ -105,29 +97,20 @@ async function listings(neighborhoodId:string){
 
 
 async function marketTrends(neighborhoodId:string){
- const [history,rolling,cbs]=await Promise.all([
+ const [history,rolling,cbs,inventory]=await Promise.all([
   queryDatabase(`
-   SELECT period_start,executed_transaction_count,
-    median_executed_price_nis::float8,median_executed_price_sqm::float8,
-    p25_executed_price_sqm::float8,p75_executed_price_sqm::float8,
-    active_sale_listing_count,median_asking_price_nis::float8,median_asking_price_sqm::float8,
-    active_rent_listing_count,median_asking_rent_nis::float8,median_rent_sqm::float8,
-    asking_to_executed_premium_pct::float8,transaction_count_3m,months_of_sale_inventory::float8,
-    sale_listing_to_transaction_ratio::float8,transaction_confidence::float8,listing_confidence::float8
-   FROM neighborhood_market_periods
-   WHERE neighborhood_id=$1 AND period_type='month'
-   ORDER BY period_start
+   SELECT date_trunc('quarter',deal_date)::date period_start,count(*)::int executed_transaction_count,
+    CASE WHEN count(*)>=5 THEN percentile_cont(.5) WITHIN GROUP(ORDER BY amount_nis)::float8 END median_executed_price_nis,
+    CASE WHEN count(*)>=5 THEN percentile_cont(.5) WITHIN GROUP(ORDER BY price_sqm)::float8 END median_executed_price_sqm,
+    NULL::int active_sale_listing_count,NULL::float8 median_asking_price_sqm,NULL::float8 asking_to_executed_premium_pct
+   FROM edge_research_sales_v1 WHERE neighborhood_id=$1 GROUP BY 1 ORDER BY 1
   `,[neighborhoodId]),
   queryDatabase(`
-   SELECT period_start,executed_transaction_count,
-    median_executed_price_nis::float8,median_executed_price_sqm::float8,
-    p25_executed_price_sqm::float8,p75_executed_price_sqm::float8,
-    active_sale_listing_count,median_asking_price_nis::float8,median_asking_price_sqm::float8,
-    active_rent_listing_count,median_asking_rent_nis::float8,median_rent_sqm::float8,
-    asking_to_executed_premium_pct::float8,transaction_confidence::float8,listing_confidence::float8
-   FROM neighborhood_market_periods
-   WHERE neighborhood_id=$1 AND period_type='rolling_12m'
-   ORDER BY period_start DESC LIMIT 1
+   SELECT transaction_count_12m executed_transaction_count,median_deal_amount_12m median_executed_price_nis,median_price_sqm_12m median_executed_price_sqm,
+   p25_price_sqm_12m p25_executed_price_sqm,p75_price_sqm_12m p75_executed_price_sqm,transaction_count_3m,transaction_count_36m,transaction_count_60m,
+   comparison_pool,latest_deal_date,data_quality, sample_confidence,NULL::float8 transaction_confidence,
+   NULL::int active_sale_listing_count,NULL::float8 median_asking_price_sqm,NULL::float8 asking_to_executed_premium_pct,NULL::float8 months_of_sale_inventory
+   FROM edge_research_area_metrics_v1 WHERE neighborhood_id=$1
   `,[neighborhoodId]),
   queryDatabase(`
    SELECT observation_year,population::float8,population_growth_from_2022_pct::float8,
@@ -136,9 +119,10 @@ async function marketTrends(neighborhoodId:string){
     median_age::float8,statistical_area_count,mapping_confidence::float8,profile_quality,safe_for_score,crosswalk_method,source_evidence,calculated_at
    FROM neighborhood_cbs_profiles
    WHERE neighborhood_id=$1 ORDER BY observation_year
-  `,[neighborhoodId])
+  `,[neighborhoodId]),
+  queryDatabase('SELECT * FROM edge_research_area_inventory_v1 WHERE neighborhood_id=$1',[neighborhoodId])
  ]);
- return {history,rolling:rolling[0]||null,cbsProfile:cbs};
+ return {history,rolling:rolling[0]||null,cbsProfile:cbs,inventory:inventory[0]||null,period:'quarter'};
 }
 
 async function renewal(neighborhoodId:string){
@@ -245,15 +229,14 @@ async function evidence(neighborhoodId:string,dataset?:string){
 async function mapData(req:VercelRequest,res:VercelResponse){
  const neighborhoods=await queryDatabase(`
   SELECT n.id::text neighborhood_id,n.slug,n.name_he,c.name_he city,c.settlement_code,
-   m.deal_heat::float8,m.investment_score::float8,m.confidence_score::float8,m.confidence_level,
-   m.coverage_pct::float8,m.deal_count,m.transaction_count_12m,m.median_price_sqm_12m::float8,
-   m.price_change_1y::float8,m.renewal_expansion_ratio::float8,m.estimated_gross_yield::float8,
+   NULL::float8 deal_heat,NULL::float8 investment_score,m.confidence_score::float8,m.confidence_level,
+   m.coverage_pct::float8,m.deal_count,a.transaction_count_12m,a.median_price_sqm_12m,a.price_change_1y,a.latest_deal_date,a.comparison_pool,a.data_quality,a.p25_price_sqm_12m,a.p75_price_sqm_12m,a.median_deal_amount_12m,a.transaction_count_36m,a.transaction_count_60m,m.renewal_expansion_ratio::float8,NULL::float8 estimated_gross_yield,
    m.average_wage::float8,m.net_internal_migration::float8,m.construction_starts::float8,
    (SELECT count(*)::int FROM parcels p WHERE p.neighborhood_id=n.id) parcel_count,
    (SELECT count(*)::int FROM parcels p WHERE p.neighborhood_id=n.id AND p.geom IS NOT NULL) parcel_geometry_count,
    CASE WHEN n.geom IS NULL THEN NULL ELSE ST_AsGeoJSON(n.geom)::jsonb END geometry
   FROM neighborhoods n JOIN cities c ON c.id=n.city_id
-  LEFT JOIN neighborhood_map_cache m ON m.neighborhood_id=n.id
+  LEFT JOIN neighborhood_map_cache m ON m.neighborhood_id=n.id LEFT JOIN edge_research_area_metrics_v1 a ON a.neighborhood_id=n.id
   ORDER BY c.name_he,n.name_he
  `);
  const scope=String(req.query.scope||'neighborhood');

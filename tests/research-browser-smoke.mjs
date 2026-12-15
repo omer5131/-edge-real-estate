@@ -1,0 +1,68 @@
+// Browser smoke test against the actual built SPA, with isolated synthetic API fixtures.
+// No production database, real listing, or seller information is used or modified.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const browser=await chromium.launch({headless:true});
+const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+const page=await context.newPage();
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const base='http://127.0.0.1:4173';
+const sample=(id,address,price)=>({market:'sale',listing_id:id,address,city:'חיפה',neighborhood:'קריית אליעזר',neighborhood_id:'fixture-n',price,rooms:3,area_sqm:70,url:'https://www.yad2.co.il/realestate/item/'+id,verified_live:false,comp_count:6,comparison_pool:'archive',indicative_value:1200000,discount_pct:20,price_attractiveness:80,evidence_score:57,screening_decision:'review_priority_unverified',next_step:'verify_listing',quality_flags:['activity_unverified'],property_fields:{property_type:'דירה'},model_version:'fixture',review_state:null});
+const rows=[sample('fixture-a','נכס בדיקה א',950000),sample('fixture-b','נכס בדיקה ב',1000000)];
+let saved=false,failRadar=false,seenFilter=false;
+const summary=()=>({records:2,priority:2,verified:0,saved:saved?1:0,open_deals:0,scored:2});
+await page.route('**/api/**',async route=>{
+ const u=new URL(route.request().url()),mode=u.searchParams.get('mode');
+ const json=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+ if(u.pathname==='/api/edge-data')return failRadar?json({error:'fixture offline'},503):json({mode:'live',generatedAt:new Date().toISOString(),areas:[],opportunities:[],sources:[]});
+ if(u.pathname==='/api/data-status')return json({ok:true,freshness:[],counts:{},quality:[],targets:[],checkpoints:[]});
+ if(u.pathname==='/api/opportunities'){
+  if(route.request().method()==='POST'){const b=route.request().postDataJSON();assert.equal(b.mode,'candidate_review');saved=b.review_state==='watching';return json({ok:true,review:{review_state:b.review_state,note:b.note}})}
+  if(mode==='home')return json({summary:summary(),priorities:rows,area_coverage:{neighborhoods:31,priced:15,stale:15}});
+  if(mode==='screening'){if(u.searchParams.get('maxPrice')==='900000')seenFilter=true;const cap=u.searchParams.get('maxPrice');const filtered=rows.filter(r=>!cap||r.price<=Number(cap)).map(r=>({...r,review_state:r.listing_id==='fixture-a'&&saved?'watching':null}));return json({rows:filtered,summary:summary(),total:filtered.length,model_version:'fixture'});}
+  if(mode==='candidate_detail'){const row=rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],area:null})}
+  if(mode==='candidate_compare')return json({rows,missing:[]});
+  if(mode==='deals')return json({deals:[]});
+ }
+ return json({});
+});
+try{
+ await page.goto(base+'/#/radar');
+ await page.getByRole('heading',{name:'מה כדאי לבדוק עכשיו?'}).waitFor();
+ await page.getByRole('link',{name:'כל ההזדמנויות'}).click();
+ await page.locator('.candidate-mobile article').first().waitFor({state:'visible'});
+ assert.equal(await page.locator('.screening-table').isVisible(),false,'wide table is hidden on mobile');
+ await page.locator('.candidate-mobile input[type=checkbox]').nth(0).check();
+ await page.locator('.candidate-mobile input[type=checkbox]').nth(1).check();
+ await page.getByRole('button',{name:'השווה מועמדות'}).click();
+ await page.getByRole('heading',{name:'השוואת מועמדות לרכישה'}).waitFor();
+ await page.locator('.compare-table').waitFor({state:'visible'});
+ await page.getByRole('button',{name:'חזרה לתוצאות'}).click();
+ await page.locator('.candidate-mobile article').first().getByRole('button',{name:'פתח מחקר נכס'}).click();
+ await page.getByRole('heading',{name:'נכס בדיקה א'}).waitFor();
+ await page.getByText('הקשר שכונה בלבד',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'שמור למעקב'}).click();
+ await page.getByText('השינוי נשמר',{exact:true}).waitFor();
+ assert.equal(saved,true);
+ await page.getByRole('button',{name:'טען הנחות להמחשה (לא נתוני שוק)'}).click();
+ await page.getByLabel('שכירות חודשית צפויה (₪)',{exact:true}).fill('4500');
+ await page.getByLabel('מס רכישה (₪)',{exact:true}).fill('0');
+ await page.getByLabel('מס במכירה (₪)',{exact:true}).fill('0');
+ await page.getByRole('button',{name:'חשב שלושה תרחישים'}).click();
+ await page.getByRole('heading',{name:'תוצאות הסימולציה'}).waitFor();
+ assert.equal(await page.locator('.finance-results article').count(),3);
+ await page.getByRole('button',{name:'חזרה לתוצאות'}).click();
+ await page.locator('.candidate-mobile article').first().waitFor();
+ await page.getByText('פרופיל משקיע וסינון תקציב',{exact:true}).click();
+ await page.getByLabel('מחיר רכישה מרבי (₪)',{exact:true}).fill('900000');
+ await page.getByRole('button',{name:'החל סינון לפי הפרופיל'}).click();
+ await page.getByText('אין רשומות בסינון הזה.',{exact:false}).waitFor();
+ assert.equal(seenFilter,true);
+ failRadar=true;
+ await page.goto(base+'/#/opps');
+ await page.reload();
+ await page.locator('.candidate-mobile article').first().waitFor();
+ await page.getByText('חלק מנתוני המערכת לא נטענו.',{exact:false}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('Browser smoke passed: mobile navigation, comparison, candidate research, mock watch persistence, three scenarios, budget filter, and radar failure isolation.');
+}finally{await browser.close()}

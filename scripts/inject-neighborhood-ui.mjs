@@ -184,3 +184,37 @@ screeningShell=screeningShell.replace("onClick={()=>{if(id==='area')location.has
 screeningShell=screeningShell.replace("{tab==='opps'&&<Opportunities items={data.opportunities||[]} onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='opps'&&<InitialScreening/>}");
 if(!screeningShell.includes("{tab==='opps'&&<InitialScreening/>}"))throw Error('Initial screening navigation patch mismatch');
 fs.writeFileSync(edgePath,screeningShell);
+
+fs.copyFileSync('ui/CandidateProfile.tsx','src/components/CandidateProfile.tsx');
+let researchUnified=fs.readFileSync(edgePath,'utf8');
+researchUnified=researchUnified.replace("const [returnRoute,setReturnRoute]=useState('#/research');","const [returnRoute,setReturnRoute]=useState('#/research');\n  const [researchRoute,setResearchRoute]=useState(location.hash);\n  useEffect(()=>{const sync=()=>setResearchRoute(location.hash);window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[]);");
+researchUnified=researchUnified.replace("{tab==='research'&&<Research onOpen={x=>{setProperty(x);setTab('property')}}/>}","{tab==='research'&&(new URLSearchParams(researchRoute.split('?')[1]||'').get('legacy')==='1'?<Research onOpen={x=>{setProperty(x);setTab('property')}}/>:<InitialScreening research/>) }");
+if(!researchUnified.includes('<InitialScreening research/>'))throw Error('Unified research route mismatch');
+fs.writeFileSync(edgePath,researchUnified);
+
+fs.copyFileSync('ui/InvestmentHome.tsx','src/components/InvestmentHome.tsx');
+let homeShell=fs.readFileSync(edgePath,'utf8');
+homeShell="import InvestmentHome from './components/InvestmentHome';\n"+homeShell;
+homeShell=homeShell.replace("['radar','רדאר',MapPinned]","['radar','בית',MapPinned]").replace("['renewal','פרויקטים',Layers3],","").replace("['data','נתונים',Database],['admin','ניהול',Settings]","");
+homeShell=homeShell.replace("{tab==='radar'&&<Radar areas={data.areas||[]} onArea={a=>{location.hash='#/areas?neighborhoodId='+a.id}}/>}","{tab==='radar'&&<InvestmentHome areas={data?.areas||[]}/>}");
+homeShell=homeShell.replace('<div className="top-actions">','<div className="top-actions"><details className="edge-tools"><summary>כלים והגדרות</summary><div><a href="#/data">מקורות ונתונים</a><a href="#/admin">ניהול</a><a href="#/renewal">התחדשות עירונית</a><a href="#/areas">מחקר אזורי</a></div></details>');
+homeShell=homeShell.replace('LIVE · {date(data.generatedAt)}','חיבור מערכת · {date(data.generatedAt)}');
+if(!homeShell.includes('<InvestmentHome areas={data?.areas||[]}/>')||!homeShell.includes('className="edge-tools"'))throw Error('Home shell patch mismatch');
+fs.writeFileSync(edgePath,homeShell);
+
+let resilient=fs.readFileSync(edgePath,'utf8');
+resilient=resilient.replace("fetch('/api/data-status',{cache:'no-store'})]);","fetch('/api/data-status',{cache:'no-store'}).catch(()=>null)]);").replace("if(b.ok)setStatus(await b.json());","if(b?.ok)setStatus(await b.json());");
+resilient=resilient.replace("setError(e?.message||String(e));setData(null);","setError(e?.message||String(e));");
+resilient=resilient.replace(/  if\(!data&&error\)return <div[^\n]+\n  if\(!data\)return <div[^\n]+\n/,'');
+resilient=resilient.replace("חיבור מערכת · {date(data.generatedAt)}","חיבור מערכת · {date(data?.generatedAt)}");
+resilient=resilient.replace("<main>\n","<main>\n        {error&&<div className=\"screening-notice\" role=\"alert\"><span>חלק מנתוני המערכת לא נטענו. ניתן להמשיך למחקר ולניהול.</span><button onClick={load}>נסה שוב</button></div>}\n");
+if(resilient.includes('if(!data&&error)return')||resilient.includes('date(data.generatedAt)'))throw Error('Resilient shell patch mismatch');
+fs.writeFileSync(edgePath,resilient);
+
+ // Candidate analysis uses the same tested calculation engine in the browser.
+ fs.copyFileSync('server/dealEngine.ts','src/components/dealEngine.ts');
+ fs.copyFileSync('server/candidateScenario.ts','src/components/candidateScenario.ts');
+ fs.copyFileSync('ui/CandidateFinancials.tsx','src/components/CandidateFinancials.tsx');
+ fs.copyFileSync('ui/CandidateComparison.tsx','src/components/CandidateComparison.tsx');
+
+fs.copyFileSync('ui/InvestorPreferences.tsx','src/components/InvestorPreferences.tsx');

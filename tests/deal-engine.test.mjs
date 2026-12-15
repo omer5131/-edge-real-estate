@@ -73,3 +73,18 @@ test('historical market only keeps subject-relevant executed sales and computes 
  assert.equal(out.summary.changeVs12MonthsAgoPct,10);
  assert.equal(out.summary.latestMedianExecutedPriceSqm,17600);
 });
+
+test('loan payments stop at maturity within the holding period',()=>{
+ const o=calculateDeal({purchasePriceNis:1000000,loanAmountNis:120000,annualInterestRatePct:0,loanTermYears:1,expectedMonthlyRentNis:5000,exitYears:3,annualAppreciationPct:0},{skipTargetSolver:true});
+ assert.equal(o.projectedProfitNis,180000);
+ assert.equal(o.loanBalanceAtExitNis,0);
+});
+test('negative exit equity is retained as a liability',()=>{
+ const o=calculateDeal({purchasePriceNis:1000000,loanAmountNis:800000,annualInterestRatePct:0,loanTermYears:20,exitYears:1,exitPriceNis:500000},{skipTargetSolver:true});
+ assert.equal(o.projectedExitEquityNis,-260000);
+ assert.equal(o.projectedProfitNis,-500000);
+ assert.equal(o.maxPurchasePriceForTargetReturnNis,null);
+});
+test('100 percent vacancy has no finite break-even rent',()=>{
+ assert.equal(calculateDeal({...base,vacancyPct:100}).breakEvenMonthlyRentNis,null);
+});
