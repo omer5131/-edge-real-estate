@@ -17,7 +17,7 @@ WITH attempts AS (
  WHERE s.market='sale' AND s.initial_score IS NULL AND f.listing_id IS NULL
  AND w.review_state IS DISTINCT FROM 'rejected'
 )
-SELECT p.*,row_number() OVER (PARTITION BY coalesce(city,'') ORDER BY last_attempt ASC NULLS FIRST,is_focus DESC,has_house_number DESC,basic_fields DESC,collected_at DESC NULLS LAST,listing_id) city_rank
+SELECT p.*,row_number() OVER (PARTITION BY CASE lower(trim(coalesce(city,''))) WHEN 'haifa' THEN 'חיפה' WHEN 'netanya' THEN 'נתניה' WHEN 'petah tikva' THEN 'פתח תקווה' ELSE coalesce(city,'') END ORDER BY last_attempt ASC NULLS FIRST,is_focus DESC,has_house_number DESC,basic_fields DESC,collected_at DESC NULLS LAST,listing_id) city_rank
 FROM pool p;
 DO $migration$
 DECLARE def text; marker text;
@@ -38,10 +38,10 @@ WITH candidates AS (
  FROM edge_research_work_queue_v1 q
  LEFT JOIN edge_focused_research_v1 f USING(market,listing_id)
  LEFT JOIN edge_exploration_candidates_v1 e USING(market,listing_id)
- WHERE q.eligible AND (f.listing_id IS NOT NULL OR e.listing_id IS NOT NULL)
+ WHERE q.eligible AND (f.listing_id IS NOT NULL OR (e.listing_id IS NOT NULL AND (q.worker='listing_research' OR (q.worker='planning_research' AND e.has_house_number AND nullif(trim(e.city),'') IS NOT NULL) OR (q.worker='market_research' AND e.area_sqm>0 AND e.rooms>0 AND nullif(trim(e.neighborhood),'') IS NOT NULL))))
 ), ranked AS (
  SELECT c.*,row_number() OVER(PARTITION BY worker,research_lane ORDER BY candidate_task_rank,
- research_tier ASC NULLS LAST,city_rank ASC NULLS LAST,last_attempt ASC NULLS FIRST,priority,listing_id,task_key) lane_rank
+ research_tier ASC NULLS LAST,candidate_last_attempt ASC NULLS FIRST,CASE WHEN coalesce(is_focus,false) THEN 0 ELSE 1 END,city_rank ASC NULLS LAST,last_attempt ASC NULLS FIRST,priority,listing_id,task_key) lane_rank
  FROM candidates c
 )
 SELECT * FROM ranked;
