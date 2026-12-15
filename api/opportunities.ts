@@ -70,6 +70,13 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    res.setHeader('Cache-Control','no-store');return res.json({rows:ids.flatMap(id=>rows.filter(r=>r.listing_id===id)),missing:ids.filter(id=>!rows.some(r=>r.listing_id===id))});
   }catch{return res.status(503).json({error:'comparison_unavailable'});}
  }
+ if(mode==='focused_research'){
+  try{
+   const rows=await queryDatabase("SELECT * FROM edge_focused_research_v1 ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id LIMIT 20");
+   const counts=await queryDatabase("SELECT count(*)::int total,count(*) FILTER(WHERE verified_live)::int verified,count(*) FILTER(WHERE renewal_matches>0)::int address_matches FROM edge_focused_research_v1");
+   res.setHeader('Cache-Control','no-store');return res.json({rows,summary:counts[0]});
+  }catch{return res.status(503).json({error:'focused_research_unavailable'});}
+ }
  if(mode==='home'){
   try{
    const rows=await queryDatabase("WITH inventory AS MATERIALIZED (SELECT s.market,s.listing_id,s.address,s.city,s.neighborhood,s.price,s.indicative_value,s.discount_pct,s.comp_count,s.latest_comp_date,s.verified_live,s.screening_decision,s.initial_score,a.price_attractiveness,a.evidence_score,a.evidence_grade,a.next_step,w.review_state FROM edge_listing_screening_v1 s JOIN edge_candidate_assessment_v1 a USING(market,listing_id) LEFT JOIN edge_candidate_workbench w USING(market,listing_id)), priority AS (SELECT * FROM inventory WHERE screening_decision IN ('review_priority_unverified','review_priority_verified') AND review_state IS DISTINCT FROM 'rejected' ORDER BY verified_live DESC,evidence_score DESC,price_attractiveness DESC NULLS LAST,listing_id LIMIT 5) SELECT (SELECT jsonb_build_object('records',count(*),'priority',count(*) FILTER(WHERE screening_decision IN ('review_priority_unverified','review_priority_verified') AND review_state IS DISTINCT FROM 'rejected'),'verified',count(*) FILTER(WHERE verified_live),'saved',count(*) FILTER(WHERE review_state IN ('watching','researching')),'open_deals',(SELECT count(*) FROM deals WHERE status='open')) FROM inventory) summary,(SELECT coalesce(jsonb_agg(to_jsonb(priority) ORDER BY verified_live DESC,evidence_score DESC,price_attractiveness DESC NULLS LAST,listing_id),'[]'::jsonb) FROM priority) priorities,(SELECT jsonb_build_object('neighborhoods',count(*),'priced',count(*) FILTER(WHERE median_price_sqm_12m IS NOT NULL),'stale',count(*) FILTER(WHERE data_quality='stale')) FROM edge_research_area_metrics_v1) area_coverage");
