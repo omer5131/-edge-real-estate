@@ -18,3 +18,20 @@ export function candidateScenarios(raw:Record<string,unknown>){
  ];
  return {modelVersion:candidateScenarioVersion,scenarios:rows.map(r=>{const o=calculateDeal(r.assumptions,{skipTargetSolver:true});return {...r,outputs:{...o,maxPurchasePriceForTargetReturnNis:null}}})};
 }
+
+function explicitNumber(raw:unknown,min:number,max:number):number|null{
+ if(raw==null||raw===''||!['number','string'].includes(typeof raw)||String(raw).trim()==='')return null;
+ const n=Number(raw);return Number.isFinite(n)&&n>=min&&n<=max?n:null;
+}
+export function priceForNetYield(raw:Record<string,unknown>){
+ const rent=explicitNumber(raw.monthlyRent,0,100000),vacancy=explicitNumber(raw.vacancyPct,0,100),operating=explicitNumber(raw.annualOperating,0,1000000),target=explicitNumber(raw.targetYieldPct,.1,50),tax=explicitNumber(raw.purchaseTax,0,10000000),other=explicitNumber(raw.otherCosts,0,10000000),renovation=explicitNumber(raw.renovation,0,10000000);
+ if(rent===null||vacancy===null||operating===null||target===null||tax===null||other===null||renovation===null)return null;
+ const annualNetIncome=rent*12*(1-vacancy/100)-operating;
+ const maxPrice=annualNetIncome/(target/100)-tax-other-renovation;
+ return {annualNetIncome,maxPrice:maxPrice>0?Math.floor(maxPrice):null};
+}
+export function replacementValueRange(raw:Record<string,unknown>){
+ const area=explicitNumber(raw.area,15,500),low=explicitNumber(raw.lowPriceSqm,3000,100000),high=explicitNumber(raw.highPriceSqm,3000,100000);
+ if(area===null||low===null||high===null||low>high)return null;
+ return {low:Math.round(area*low),high:Math.round(area*high)};
+}
