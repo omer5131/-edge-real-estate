@@ -41,7 +41,11 @@ try{
  await page.locator('.candidate-mobile article').first().getByRole('button',{name:'פתח מחקר נכס'}).click();
  await page.getByRole('heading',{name:'נכס בדיקה א'}).waitFor();
  assert.equal(await page.getByText('הקשר שכונה בלבד',{exact:true}).count(),0,'project detail hidden on overview');
+ await page.getByRole('heading',{name:'מה חסר להחלטת השקעה?'}).waitFor();
  await page.getByRole('button',{name:'התחדשות עירונית',exact:true}).click();
+ await page.getByRole('heading',{name:'האם הבניין כלול בפרויקט?'}).waitFor();
+ await page.getByRole('heading',{name:'חסר מספר בית'}).waitFor();
+ assert.equal(await page.getByText('כתובת נכללת ברשומה רשמית',{exact:true}).count(),0,'neighborhood context cannot imply address membership');
  await page.getByText('הקשר שכונה בלבד',{exact:true}).waitFor();
  await page.getByRole('button',{name:'שמור למעקב'}).click();
  await page.getByText('השינוי נשמר',{exact:true}).waitFor();
