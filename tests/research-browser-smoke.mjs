@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const base='http://127.0.0.1:4173';
 const sample=(id,address,price)=>({market:'sale',listing_id:id,address,city:'חיפה',neighborhood:'קריית אליעזר',neighborhood_id:'fixture-n',price,rooms:3,area_sqm:70,url:'https://www.yad2.co.il/realestate/item/'+id,verified_live:false,comp_count:6,comparison_pool:'archive',indicative_value:1200000,discount_pct:20,price_attractiveness:80,evidence_score:57,screening_decision:'review_priority_unverified',next_step:'verify_listing',quality_flags:['activity_unverified'],property_fields:{property_type:'דירה'},model_version:'fixture',review_state:null});
 const rows=[sample('fixture-a','נכס בדיקה א',950000),sample('fixture-b','נכס בדיקה ב',1000000)];
-let saved=false,failRadar=false,seenFilter=false;
+let saved=false,failRadar=false,seenFilter=false,manualAdded=false,priorityRequested=false;
 const summary=()=>({records:2,priority:2,verified:0,saved:saved?1:0,open_deals:0,scored:2});
 await page.route('**/api/**',async route=>{
  const u=new URL(route.request().url()),mode=u.searchParams.get('mode');
@@ -17,11 +17,11 @@ await page.route('**/api/**',async route=>{
  if(u.pathname==='/api/edge-data')return failRadar?json({error:'fixture offline'},503):json({mode:'live',generatedAt:new Date().toISOString(),areas:[],opportunities:[],sources:[]});
  if(u.pathname==='/api/data-status')return json({ok:true,freshness:[],counts:{},quality:[],targets:[],checkpoints:[]});
  if(u.pathname==='/api/opportunities'){
-  if(route.request().method()==='POST'){const b=route.request().postDataJSON();assert.equal(b.mode,'candidate_review');saved=b.review_state==='watching';return json({ok:true,review:{review_state:b.review_state,note:b.note}})}
+  if(route.request().method()==='POST'){const b=route.request().postDataJSON();if(b.mode==='manual_research'){assert.equal(b.city,'חיפה');assert.equal(b.address,'כתובת בדיקה 1');assert.equal(b.priority,true);manualAdded=true;return json({ok:true,listing_id:'fixture-manual'},201)}assert.equal(b.mode,'candidate_review');if(b.review_state==='researching')priorityRequested=true;saved=b.review_state==='watching';return json({ok:true,review:{review_state:b.review_state,note:b.note}})}
   if(mode==='focused_research')return json({rows:rows.map(r=>({...r,research_reason:'historical_price_gap',research_next_step:'verify_listing'})),summary:{total:2,verified:0,address_matches:0}});
   if(mode==='home')return json({summary:summary(),priorities:rows,area_coverage:{neighborhoods:31,priced:15,stale:15}});
   if(mode==='screening'){if(u.searchParams.get('maxPrice')==='900000')seenFilter=true;const cap=u.searchParams.get('maxPrice');const filtered=rows.filter(r=>!cap||r.price<=Number(cap)).map(r=>({...r,review_state:r.listing_id==='fixture-a'&&saved?'watching':null}));return json({rows:filtered,summary:summary(),total:filtered.length,model_version:'fixture'});}
-  if(mode==='candidate_detail'){const row=rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],researchEvidence:[{id:1,task_key:'sales_comparables',source_url:'https://over.org.il',facts:{deal_date:'2025-01-01',amount_nis:300000,area_sqm:70,rooms:3,ownership_fraction:.25,conflicting_reported_amount_nis:1200000,source_type:'archive_parcel_transaction'},note:'partial fixture'},{id:2,task_key:'sales_comparables',source_url:'https://example.com/fixture',facts:{deal_date:'2025-01-01',amount_nis:1200000,area_sqm:70,rooms:3},note:'secondary fixture'},{id:3,task_key:'rent_evidence',source_url:'https://example.com/rent',facts:{asking_rent_nis:3600,area_sqm:65,rooms:3},note:'asking only'}],area:null})}
+  if(mode==='candidate_detail'){const row=u.searchParams.get('id')==='fixture-manual'?{...sample('fixture-manual','כתובת בדיקה 1',null),inventory_state:'manual_research'}:rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:row.inventory_state==='manual_research'?'researching':saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],researchEvidence:[{id:1,task_key:'sales_comparables',source_url:'https://over.org.il',facts:{deal_date:'2025-01-01',amount_nis:300000,area_sqm:70,rooms:3,ownership_fraction:.25,conflicting_reported_amount_nis:1200000,source_type:'archive_parcel_transaction'},note:'partial fixture'},{id:2,task_key:'sales_comparables',source_url:'https://example.com/fixture',facts:{deal_date:'2025-01-01',amount_nis:1200000,area_sqm:70,rooms:3},note:'secondary fixture'},{id:3,task_key:'rent_evidence',source_url:'https://example.com/rent',facts:{asking_rent_nis:3600,area_sqm:65,rooms:3},note:'asking only'}],area:null})}
   if(mode==='candidate_compare')return json({rows,missing:[]});
   if(mode==='deals')return json({deals:[]});
  }
@@ -49,6 +49,13 @@ try{
  await page.getByRole('heading',{name:'חסר מספר בית'}).waitFor();
  assert.equal(await page.getByText('כתובת נכללת ברשומה רשמית',{exact:true}).count(),0,'neighborhood context cannot imply address membership');
  await page.getByText('הקשר שכונה בלבד',{exact:true}).waitFor();
+ await page.getByLabel('שטח דירת תמורה משוער (מ״ר)',{exact:true}).fill('80');
+ await page.getByLabel('מחיר למ״ר — נמוך',{exact:true}).fill('20000');
+ await page.getByLabel('מחיר למ״ר — גבוה',{exact:true}).fill('28000');
+ await page.getByText('שווי ברוטו בתרחיש:',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'תעדף למחקר',exact:true}).click();
+ await page.getByText('השינוי נשמר',{exact:true}).waitFor();
+ assert.equal(priorityRequested,true);
  await page.getByRole('button',{name:'שמור למעקב'}).click();
  await page.getByText('השינוי נשמר',{exact:true}).waitFor();
  assert.equal(saved,true);
@@ -62,6 +69,8 @@ try{
  await page.getByLabel('שכירות חודשית צפויה (₪)',{exact:true}).fill('4500');
  await page.getByLabel('מס רכישה (₪)',{exact:true}).fill('0');
  await page.getByLabel('מס במכירה (₪)',{exact:true}).fill('0');
+ await page.getByLabel('יעד תשואה שנתית נטו לפני מימון (%)',{exact:true}).fill('5');
+ await page.getByText('מחיר רכישה מרבי:',{exact:false}).waitFor();
  await page.getByRole('button',{name:'חשב שלושה תרחישים'}).click();
  await page.getByRole('heading',{name:'תוצאות הסימולציה'}).waitFor();
  assert.equal(await page.locator('.finance-results article').count(),3);
@@ -72,6 +81,14 @@ try{
  await page.getByRole('button',{name:'החל סינון לפי הפרופיל'}).click();
  await page.getByText('אין רשומות בסינון הזה.',{exact:false}).waitFor();
  assert.equal(seenFilter,true);
+ await page.goto(base+'/#/radar');
+ await page.getByText('הוסף נכס למחקר',{exact:true}).click();
+ await page.getByLabel('עיר',{exact:true}).fill('חיפה');
+ await page.getByLabel('רחוב ומספר בית',{exact:true}).fill('כתובת בדיקה 1');
+ await page.getByRole('button',{name:'הוסף למחקר',exact:true}).click();
+ await page.getByRole('heading',{name:'כתובת בדיקה 1',exact:true}).waitFor();
+ assert.equal(manualAdded,true);
+ await page.getByText('מחקר בעדיפות',{exact:true}).waitFor();
  failRadar=true;
  await page.goto(base+'/#/opps');
  await page.reload();
