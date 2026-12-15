@@ -4,7 +4,7 @@ import ListingSource from './ListingSource';
 import './initial-screening.css';
 const money=(v:any)=>v==null?'—':'₪'+Math.round(Number(v)).toLocaleString('he-IL');
 const date=(v:any)=>v?String(v).slice(0,10):'לא ידוע';
-const reasons:Record<string,string>={user_priority:'עדיפות מחקר שביקשת',saved:'נכס במעקב',official_address:'כתובת מופיעה במסמך התחדשות רשמי',historical_price_gap:'פער מול עסקאות עבר באזור מיקוד',address_and_comparables:'כתובת ומדגם להשוואה באזור מיקוד'};
+const reasons:Record<string,string>={user_priority:'עדיפות מחקר שביקשת',saved:'נכס במעקב',official_address:'כתובת מופיעה במסמך התחדשות רשמי',documented_initiative:'כתובת מופיעה ביוזמת התחדשות מתועדת · טעון אימות עדכני',historical_price_gap:'פער מול עסקאות עבר באזור מיקוד',address_and_comparables:'כתובת ומדגם להשוואה באזור מיקוד'};
 const next:Record<string,string>={verify_listing:'אימות זמינות ומחיר',resolve_address:'השלמת כתובת',check_renewal_address:'בדיקת הכללת הבניין',refresh_sales:'רענון עסקאות',financial_legal_review:'בדיקת כדאיות וזכויות'};
 function AddResearchProperty(){
  const [fields,setFields]=useState<Record<string,string>>({city:'',address:'',neighborhood:'',url:'',price:'',area_sqm:'',rooms:'',floor:'',property_type:'',note:''});
