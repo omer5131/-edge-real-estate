@@ -36,9 +36,9 @@ BEGIN
   IF position('ads AS MATERIALIZED (' in def)=0 OR position('FROM ads a' in def)=0 THEN RAISE EXCEPTION 'Unexpected screening definition'; END IF;
   def:=replace(def,'ads AS MATERIALIZED (','raw_ads AS MATERIALIZED (');
   def:=replace(def,'FROM ads a','FROM raw_ads a');
-  -- Join reviewed type in the mapped CTE. Only fill missing/unrecognized type; never replace recognized conflicting type.
+  -- Join reviewed type in the mapped CTE. Only fill missing type; never replace any existing nonempty type.
   IF position('a.payload,' in def)=0 THEN RAISE EXCEPTION 'Unexpected mapped payload definition'; END IF;
-  def:=replace(def,'a.payload,', 'CASE WHEN a.payload->>''property_type'' IN (''דירה'',''apartment'',''other'') THEN a.payload ELSE coalesce(a.payload,''{}''::jsonb) || coalesce((SELECT jsonb_build_object(''property_type'',min(f.fact_value->>''property_type'')) FROM edge_reviewed_candidate_facts_v1 f WHERE f.fact_kind=''property_type'' AND f.market=a.market AND f.listing_id=a.listing_id AND f.city=a.city AND f.address=a.address HAVING count(DISTINCT f.fact_value->>''property_type'')=1),''{}''::jsonb) END AS payload,');
+  def:=replace(def,'a.payload,', 'CASE WHEN nullif(trim(a.payload->>''property_type''),'''') IS NOT NULL THEN a.payload ELSE coalesce(a.payload,''{}''::jsonb) || coalesce((SELECT jsonb_build_object(''property_type'',min(f.fact_value->>''property_type'')) FROM edge_reviewed_candidate_facts_v1 f WHERE f.fact_kind=''property_type'' AND f.market=a.market AND f.listing_id=a.listing_id AND f.city=a.city AND f.address=a.address HAVING count(DISTINCT f.fact_value->>''property_type'')=1),''{}''::jsonb) END AS payload,');
   EXECUTE 'CREATE OR REPLACE VIEW edge_listing_screening_v1 AS '||def;
  END IF;
 END $migration$;
