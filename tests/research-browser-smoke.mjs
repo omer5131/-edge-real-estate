@@ -21,7 +21,7 @@ await page.route('**/api/**',async route=>{
   if(mode==='focused_research')return json({rows:rows.map(r=>({...r,research_reason:'historical_price_gap',research_next_step:'verify_listing'})),summary:{total:2,verified:0,address_matches:0}});
   if(mode==='home')return json({summary:summary(),priorities:rows,area_coverage:{neighborhoods:31,priced:15,stale:15}});
   if(mode==='screening'){if(u.searchParams.get('maxPrice')==='900000')seenFilter=true;const cap=u.searchParams.get('maxPrice');const filtered=rows.filter(r=>!cap||r.price<=Number(cap)).map(r=>({...r,review_state:r.listing_id==='fixture-a'&&saved?'watching':null}));return json({rows:filtered,summary:summary(),total:filtered.length,model_version:'fixture'});}
-  if(mode==='candidate_detail'){const row=rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],area:null})}
+  if(mode==='candidate_detail'){const row=rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],researchEvidence:[{id:1,task_key:'sales_comparables',source_url:'https://over.org.il',facts:{deal_date:'2025-01-01',amount_nis:300000,area_sqm:70,rooms:3,ownership_fraction:.25,conflicting_reported_amount_nis:1200000,source_type:'archive_parcel_transaction'},note:'partial fixture'},{id:2,task_key:'sales_comparables',source_url:'https://example.com/fixture',facts:{deal_date:'2025-01-01',amount_nis:1200000,area_sqm:70,rooms:3},note:'secondary fixture'},{id:3,task_key:'rent_evidence',source_url:'https://example.com/rent',facts:{asking_rent_nis:3600,area_sqm:65,rooms:3},note:'asking only'}],area:null})}
   if(mode==='candidate_compare')return json({rows,missing:[]});
   if(mode==='deals')return json({deals:[]});
  }
@@ -52,7 +52,12 @@ try{
  await page.getByRole('button',{name:'שמור למעקב'}).click();
  await page.getByText('השינוי נשמר',{exact:true}).waitFor();
  assert.equal(saved,true);
+ await page.getByRole('button',{name:'עסקאות והשוואות',exact:true}).click();
+ await page.getByRole('heading',{name:'עסקאות בבניין / בחלקה מדווחת'}).waitFor();
+ await page.getByText('עסקת חלק מזכויות — לא להשוואת שווי מלאה',{exact:true}).waitFor();
+ await page.getByText('טרם נמצאו עסקאות פרטניות בבניין או בחלקה המדווחת.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'כדאיות כלכלית',exact:true}).click();
+ await page.getByRole('heading',{name:'ראיות שכירות משלימות'}).waitFor();
  await page.getByRole('button',{name:'טען הנחות להמחשה (לא נתוני שוק)'}).click();
  await page.getByLabel('שכירות חודשית צפויה (₪)',{exact:true}).fill('4500');
  await page.getByLabel('מס רכישה (₪)',{exact:true}).fill('0');
