@@ -72,9 +72,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
  }
  if(mode==='focused_research'){
   try{
-   const rows=await queryDatabase("SELECT * FROM edge_focused_research_v1 ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id LIMIT 20");
-   const counts=await queryDatabase("SELECT count(*)::int total,count(*) FILTER(WHERE verified_live)::int verified,count(*) FILTER(WHERE renewal_matches>0)::int address_matches FROM edge_focused_research_v1");
-   res.setHeader('Cache-Control','no-store');return res.json({rows,summary:counts[0]});
+   const result=await queryDatabase("WITH focused AS MATERIALIZED (SELECT * FROM edge_focused_research_v1), page AS (SELECT * FROM focused ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id LIMIT 20) SELECT (SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id),'[]'::jsonb) FROM page) rows,(SELECT jsonb_build_object('total',count(*),'verified',count(*) FILTER(WHERE verified_live),'address_matches',count(*) FILTER(WHERE renewal_matches>0)) FROM focused) summary");
+   res.setHeader('Cache-Control','no-store');return res.json(result[0]);
   }catch{return res.status(503).json({error:'focused_research_unavailable'});}
  }
  if(mode==='home'){
