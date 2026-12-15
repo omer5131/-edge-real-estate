@@ -18,6 +18,7 @@ await page.route('**/api/**',async route=>{
  if(u.pathname==='/api/data-status')return json({ok:true,freshness:[],counts:{},quality:[],targets:[],checkpoints:[]});
  if(u.pathname==='/api/opportunities'){
   if(route.request().method()==='POST'){const b=route.request().postDataJSON();assert.equal(b.mode,'candidate_review');saved=b.review_state==='watching';return json({ok:true,review:{review_state:b.review_state,note:b.note}})}
+  if(mode==='focused_research')return json({rows:rows.map(r=>({...r,research_reason:'historical_price_gap',research_next_step:'verify_listing'})),summary:{total:2,verified:0,address_matches:0}});
   if(mode==='home')return json({summary:summary(),priorities:rows,area_coverage:{neighborhoods:31,priced:15,stale:15}});
   if(mode==='screening'){if(u.searchParams.get('maxPrice')==='900000')seenFilter=true;const cap=u.searchParams.get('maxPrice');const filtered=rows.filter(r=>!cap||r.price<=Number(cap)).map(r=>({...r,review_state:r.listing_id==='fixture-a'&&saved?'watching':null}));return json({rows:filtered,summary:summary(),total:filtered.length,model_version:'fixture'});}
   if(mode==='candidate_detail'){const row=rows.find(r=>r.listing_id===u.searchParams.get('id'));return json({row:{...row,review_state:saved?'watching':null},tasks:[{task_key:'verify_activity',label:'אימות פעילות ומחיר מבוקש',required_evidence:'ראיה עדכנית'}],rent:{rent_sample_count:0,examples:[]},geography:{neighborhood_status:'unique_neighborhood_name_or_alias',address_status:'street_only_or_unparsed'},renewal:[{project_id:'fixture-project',project_name:'פרויקט בדיקה',relation:'neighborhood_context_only'}],area:null})}
@@ -29,6 +30,7 @@ await page.route('**/api/**',async route=>{
 try{
  await page.goto(base+'/#/radar');
  await page.getByRole('heading',{name:'מה כדאי לבדוק עכשיו?'}).waitFor();
+ await page.getByRole('heading',{name:'תור המחקר'}).waitFor();
  await page.getByRole('link',{name:'כל ההזדמנויות'}).click();
  await page.locator('.candidate-mobile article').first().waitFor({state:'visible'});
  assert.equal(await page.locator('.screening-table').isVisible(),false,'wide table is hidden on mobile');
@@ -41,7 +43,11 @@ try{
  await page.locator('.candidate-mobile article').first().getByRole('button',{name:'פתח מחקר נכס'}).click();
  await page.getByRole('heading',{name:'נכס בדיקה א'}).waitFor();
  assert.equal(await page.getByText('הקשר שכונה בלבד',{exact:true}).count(),0,'project detail hidden on overview');
+ await page.getByRole('heading',{name:'מה חסר להחלטת השקעה?'}).waitFor();
  await page.getByRole('button',{name:'התחדשות עירונית',exact:true}).click();
+ await page.getByRole('heading',{name:'האם הבניין כלול בפרויקט?'}).waitFor();
+ await page.getByRole('heading',{name:'חסר מספר בית'}).waitFor();
+ assert.equal(await page.getByText('כתובת נכללת ברשומה רשמית',{exact:true}).count(),0,'neighborhood context cannot imply address membership');
  await page.getByText('הקשר שכונה בלבד',{exact:true}).waitFor();
  await page.getByRole('button',{name:'שמור למעקב'}).click();
  await page.getByText('השינוי נשמר',{exact:true}).waitFor();
