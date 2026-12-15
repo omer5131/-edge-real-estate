@@ -9,6 +9,26 @@ const bool=(v:any)=>String(v||'').toLowerCase()==='true';
 export default async function handler(req:VercelRequest,res:VercelResponse){
  if(req.method==='POST'){
   const b=req.body||{};
+  if(b.mode==='manual_research'){
+   const city=typeof b.city==='string'?b.city.trim():'',address=typeof b.address==='string'?b.address.trim():'',neighborhood=typeof b.neighborhood==='string'?b.neighborhood.trim():'',floor=typeof b.floor==='string'?b.floor.trim():'',note=typeof b.note==='string'?b.note.trim():'',state=b.priority===false?'watching':'researching';
+   const price=n(b.price),area=n(b.area_sqm),rooms=n(b.rooms),type=b.property_type==='apartment'?'apartment':b.property_type==='other'?'other':null;
+   let url:string|null=null;
+   try{if(b.url){const u=new URL(String(b.url));if(u.protocol!=='https:'||u.username||u.password||u.href.length>2000)throw Error('invalid');url=u.href;}}catch{return res.status(400).json({error:'invalid_source_url'});}
+   if(!city||city.length>100||!address||address.length>180||neighborhood.length>120||floor.length>30||note.length>2000||
+      (b.price!=null&&b.price!==''&&(price==null||price<100000||price>50000000))||
+      (b.area_sqm!=null&&b.area_sqm!==''&&(area==null||area<15||area>500))||
+      (b.rooms!=null&&b.rooms!==''&&(rooms==null||rooms<1||rooms>15)))return res.status(400).json({error:'invalid_manual_research'});
+   try{
+    // Never fetch user URLs on the server; manual research is not a verified advertisement.
+    const existing=url?await queryDatabase("SELECT listing_id FROM edge_listing_screening_v1 WHERE market='sale' AND source_url_kind='item' AND url=$1 LIMIT 2",[url]):[];
+    if(existing.length===1){
+     const id=existing[0].listing_id;
+     await queryDatabase("INSERT INTO edge_candidate_workbench(market,listing_id,review_state,note) VALUES('sale',$1,$2,$3) ON CONFLICT(market,listing_id) DO UPDATE SET review_state=excluded.review_state,note=coalesce(nullif(excluded.note,''),edge_candidate_workbench.note),updated_at=now()",[id,state,note]);return res.json({ok:true,listing_id:id,existing:true});
+    }
+    const rows=await queryDatabase("WITH added AS (INSERT INTO edge_manual_research_candidates(listing_id,city,address,neighborhood,url,price,area_sqm,rooms,floor,property_type) VALUES('manual-'||gen_random_uuid()::text,$1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9) RETURNING listing_id) INSERT INTO edge_candidate_workbench(market,listing_id,review_state,note) SELECT 'sale',listing_id,$10,nullif($11,'') FROM added RETURNING listing_id",[city,address,neighborhood,url,price,area,rooms,floor,type,state,note]);
+    return res.status(201).json({ok:true,listing_id:rows[0].listing_id});
+   }catch{return res.status(503).json({error:'manual_research_unavailable'});}
+  }
   if(b.mode==='candidate_review'){
    const market=String(b.market||''),id=String(b.listing_id||''),state=String(b.review_state||''),note=typeof b.note==='string'?b.note.trim():null;
    if(!['sale','rent'].includes(market)||!/^[-\w]{1,128}$/.test(id)||!['watching','researching','rejected','clear'].includes(state)||(note!==null&&note.length>2000))return res.status(400).json({error:'invalid_candidate_review'});
