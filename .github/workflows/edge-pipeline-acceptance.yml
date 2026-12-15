@@ -1,7 +1,7 @@
 name: Edge pipeline acceptance
 on:
   push:
-    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research]
+    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research]
     paths:
       - 'server/**'
       - 'api/**'
