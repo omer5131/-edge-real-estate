@@ -40,10 +40,13 @@ try{
  await page.getByRole('button',{name:'חזרה לתוצאות'}).click();
  await page.locator('.candidate-mobile article').first().getByRole('button',{name:'פתח מחקר נכס'}).click();
  await page.getByRole('heading',{name:'נכס בדיקה א'}).waitFor();
+ assert.equal(await page.getByText('הקשר שכונה בלבד',{exact:true}).count(),0,'project detail hidden on overview');
+ await page.getByRole('button',{name:'התחדשות עירונית',exact:true}).click();
  await page.getByText('הקשר שכונה בלבד',{exact:true}).waitFor();
  await page.getByRole('button',{name:'שמור למעקב'}).click();
  await page.getByText('השינוי נשמר',{exact:true}).waitFor();
  assert.equal(saved,true);
+ await page.getByRole('button',{name:'כדאיות כלכלית',exact:true}).click();
  await page.getByRole('button',{name:'טען הנחות להמחשה (לא נתוני שוק)'}).click();
  await page.getByLabel('שכירות חודשית צפויה (₪)',{exact:true}).fill('4500');
  await page.getByLabel('מס רכישה (₪)',{exact:true}).fill('0');
