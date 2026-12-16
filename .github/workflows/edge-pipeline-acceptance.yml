@@ -1,7 +1,7 @@
 name: Edge pipeline acceptance
 on:
   push:
-    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids, edge-research-progress]
+    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids, edge-research-progress, edge-compact-home]
     paths:
       - 'server/**'
       - 'api/**'
@@ -60,3 +60,12 @@ jobs:
           npm run preview -- --port 4173 > /tmp/edge-preview.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node tests/research-browser-smoke.mjs
+
+      - name: Preserve mobile home screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edge-home-mobile
+          path: home-mobile-check.png
+          if-no-files-found: ignore
+          retention-days: 3
