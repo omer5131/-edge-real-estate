@@ -1,7 +1,7 @@
 name: Edge pipeline acceptance
 on:
   push:
-    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids]
+    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids, edge-research-progress]
     paths:
       - 'server/**'
       - 'api/**'
@@ -12,6 +12,7 @@ on:
       - 'tests/source-quality.test.mjs'
       - 'tests/candidate-assessment.test.mjs'
       - 'tests/candidate-scenario.test.mjs'
+      - 'tests/candidate-research-progress.test.mjs'
       - 'tests/deal-engine.test.mjs'
       - 'tests/research-browser-smoke.mjs'
       - '.github/workflows/edge-pipeline-acceptance.yml'
@@ -35,8 +36,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
-      - run: node --test tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
+      - run: node --test tests/candidate-research-progress.test.mjs tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
       - run: npm run build
+      - name: Repeat build on the same checkout
+        run: npm run build
       - run: |
           grep -q 'ListingSource url={x.url}' src/EdgeP1.tsx
           grep -q '<InvestmentHome areas=' src/EdgeP1.tsx
