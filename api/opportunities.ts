@@ -9,6 +9,26 @@ const bool=(v:any)=>String(v||'').toLowerCase()==='true';
 export default async function handler(req:VercelRequest,res:VercelResponse){
  if(req.method==='POST'){
   const b=req.body||{};
+  if(b.mode==='manual_research'){
+   const city=typeof b.city==='string'?b.city.trim():'',address=typeof b.address==='string'?b.address.trim():'',neighborhood=typeof b.neighborhood==='string'?b.neighborhood.trim():'',floor=typeof b.floor==='string'?b.floor.trim():'',note=typeof b.note==='string'?b.note.trim():'',state=b.priority===false?'watching':'researching';
+   const price=n(b.price),area=n(b.area_sqm),rooms=n(b.rooms),type=b.property_type==='apartment'?'apartment':b.property_type==='other'?'other':null;
+   let url:string|null=null;
+   try{if(b.url){const u=new URL(String(b.url));if(u.protocol!=='https:'||u.username||u.password||u.href.length>2000)throw Error('invalid');url=u.href;}}catch{return res.status(400).json({error:'invalid_source_url'});}
+   if(!city||city.length>100||!address||address.length>180||neighborhood.length>120||floor.length>30||note.length>2000||
+      (b.price!=null&&b.price!==''&&(price==null||price<100000||price>50000000))||
+      (b.area_sqm!=null&&b.area_sqm!==''&&(area==null||area<15||area>500))||
+      (b.rooms!=null&&b.rooms!==''&&(rooms==null||rooms<1||rooms>15)))return res.status(400).json({error:'invalid_manual_research'});
+   try{
+    // Never fetch user URLs on the server; manual research is not a verified advertisement.
+    const existing=url?await queryDatabase("SELECT listing_id FROM edge_listing_screening_v1 WHERE market='sale' AND source_url_kind='item' AND url=$1 LIMIT 2",[url]):[];
+    if(existing.length===1){
+     const id=existing[0].listing_id;
+     await queryDatabase("INSERT INTO edge_candidate_workbench(market,listing_id,review_state,note) VALUES('sale',$1,$2,$3) ON CONFLICT(market,listing_id) DO UPDATE SET review_state=excluded.review_state,note=coalesce(nullif(excluded.note,''),edge_candidate_workbench.note),updated_at=now()",[id,state,note]);return res.json({ok:true,listing_id:id,existing:true});
+    }
+    const rows=await queryDatabase("WITH added AS (INSERT INTO edge_manual_research_candidates(listing_id,city,address,neighborhood,url,price,area_sqm,rooms,floor,property_type) VALUES('manual-'||gen_random_uuid()::text,$1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9) RETURNING listing_id) INSERT INTO edge_candidate_workbench(market,listing_id,review_state,note) SELECT 'sale',listing_id,$10,nullif($11,'') FROM added RETURNING listing_id",[city,address,neighborhood,url,price,area,rooms,floor,type,state,note]);
+    return res.status(201).json({ok:true,listing_id:rows[0].listing_id});
+   }catch{return res.status(503).json({error:'manual_research_unavailable'});}
+  }
   if(b.mode==='candidate_review'){
    const market=String(b.market||''),id=String(b.listing_id||''),state=String(b.review_state||''),note=typeof b.note==='string'?b.note.trim():null;
    if(!['sale','rent'].includes(market)||!/^[-\w]{1,128}$/.test(id)||!['watching','researching','rejected','clear'].includes(state)||(note!==null&&note.length>2000))return res.status(400).json({error:'invalid_candidate_review'});
@@ -89,16 +109,19 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    const rows=await queryDatabase("SELECT v.*,a.price_attractiveness,a.evidence_score,a.evidence_grade,a.next_step,a.assessment_version,f.first_evaluated_at,f.initial_score first_score,w.review_state,w.note,w.updated_at review_updated_at, l.id::text canonical_listing_id FROM edge_listing_screening_v1 v JOIN edge_candidate_assessment_v1 a USING(market,listing_id) LEFT JOIN edge_listing_screening_first_review f USING(market,listing_id,model_version) LEFT JOIN edge_candidate_workbench w USING(market,listing_id) LEFT JOIN LATERAL(SELECT id FROM listings WHERE v.market='sale' AND source_id='yad2_sale' AND source_listing_id=v.listing_id ORDER BY last_seen_at DESC LIMIT 1)l ON true WHERE v.market=$1 AND v.listing_id=$2",[market,id]);
    if(!rows.length)return res.status(404).json({error:'candidate_not_found'});
    const row=rows[0];
-   const [metrics,rent,tasks,geo,renewal,researchEvidence,researchWork]=await Promise.all([
+   const [metrics,rent,tasks,geo,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch]=await Promise.all([
     row.neighborhood_id?queryDatabase("SELECT m.*,i.sale_discovered,i.rent_discovered,i.sale_verified,i.rent_verified,i.indicative_discovered_rent,i.indicative_rent_sample,i.latest_rent_retrieval FROM edge_research_area_metrics_v1 m JOIN edge_research_area_inventory_v1 i USING(neighborhood_id) WHERE m.neighborhood_id=$1",[row.neighborhood_id]):Promise.resolve([]),
     market==='sale'?queryDatabase('SELECT * FROM edge_candidate_rent_context_v1 WHERE listing_id=$1',[id]):Promise.resolve([]),
     queryDatabase('SELECT task_key,priority,label,required_evidence FROM edge_candidate_research_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority,task_key',[market,id]),
     queryDatabase('SELECT * FROM edge_candidate_geography_quality_v1 WHERE market=$1 AND listing_id=$2',[market,id]),
     queryDatabase("SELECT * FROM edge_candidate_renewal_context_v1 WHERE market=$1 AND listing_id=$2 ORDER BY CASE relation WHEN 'exact_address_record_verified' THEN 1 WHEN 'exact_address_unverified' THEN 2 WHEN 'street_context_only' THEN 3 ELSE 4 END,project_name LIMIT 25",[market,id]),
     queryDatabase('SELECT id,task_key,source_url,source_kind,relation,facts,source_date,retrieved_at,note FROM edge_research_evidence WHERE market=$1 AND listing_id=$2 ORDER BY retrieved_at DESC,id DESC LIMIT 50',[market,id]),
-    queryDatabase('SELECT task_key,worker,last_attempt,last_outcome,evidence_count,eligible FROM edge_research_work_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority',[market,id])
+    queryDatabase('SELECT task_key,worker,last_attempt,last_outcome,evidence_count,eligible FROM edge_research_work_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority',[market,id]),
+    queryDatabase('SELECT id,evidence_id,fact_kind,fact_value,source_url,source_date,reviewed_at,reviewer_note FROM edge_reviewed_candidate_facts_v1 WHERE market=$1 AND listing_id=$2 AND city=$3 AND address=$4 ORDER BY reviewed_at DESC LIMIT 20',[market,id,row.city,row.address]),
+    queryDatabase('SELECT captured_at,state FROM edge_candidate_assessment_history WHERE market=$1 AND listing_id=$2 ORDER BY id DESC LIMIT 12',[market,id]),
+    market==='sale'?queryDatabase(`SELECT (SELECT to_jsonb(h) FROM edge_candidate_market_evidence_v1 h WHERE market=$1 AND listing_id=$2) AS market_evidence,(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.grade,l.gush,l.helka),'[]'::jsonb) FROM edge_candidate_parcel_links_v1 l WHERE market=$1 AND listing_id=$2) AS parcel_links,(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.deal_date DESC),'[]'::jsonb) FROM (SELECT * FROM edge_candidate_parcel_sales_v1 WHERE market=$1 AND listing_id=$2 ORDER BY deal_date DESC LIMIT 40)p) AS parcel_sales`,[market,id]):Promise.resolve([])
    ]);
-   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks,geography:geo[0]||null,renewal,researchEvidence,researchWork});
+   res.setHeader('Cache-Control','no-store');return res.json({row,area:metrics[0]||null,rent:rent[0]||null,tasks,geography:geo[0]||null,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch:marketResearch[0]||null});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
  if(mode==='screening'){
