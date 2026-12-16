@@ -48,7 +48,7 @@ export default function InvestmentHome({areas}:{areas:any[]}){
  <a href="#/opps?decision=priority&market=sale"><span>עדיפות מחיר</span><strong>{count(s?.priority_count)}</strong></a>
  <a href="#/research?decision=insufficient&market=sale"><span>טרם הוערכו</span><strong>{count(s?.unassessed)}</strong></a>
  </div>
- <div className="home-subline"><span>{s?.sale_count!=null?count(s.sale_count)+' נכסים במאגר':'מאגר נכסים'}{s?.sale_verified!=null?' · '+count(s.sale_verified)+' זמינות מאומתת':''}</span><a className="home-saved-link" href="#/opps?decision=saved&market=sale"><Bookmark size={14}/> במעקב{ s?.saved!=null?' ('+count(s.saved)+')':''}</a></div>
+ <div className="home-subline"><span>{s?.sale_count!=null?count(s.sale_count)+' נכסים':'מאגר נכסים'}{s?.sale_verified!=null?' · '+count(s.sale_verified)+' אומתו כפעילים':''}</span><div className="home-subline-actions"><a className="home-saved-link" href="#/opps?decision=saved&market=sale"><Bookmark size={13}/> במעקב{s?.saved!=null?' ('+count(s.saved)+')':''}</a><a className="home-saved-link" aria-label="בעדיפות שלי" href="#/opps?decision=prioritized&market=sale">בעדיפות שלי{s?.prioritized!=null?' ('+count(s.prioritized)+')':''}</a></div></div>
  {error&&<div role="alert" className="home-inline-message">{error}<button onClick={()=>setRetry(n=>n+1)}><RefreshCw size={14}/>נסה שוב</button></div>}
  <section id="home-research" className="home-research-section">
  <div className="home-list-head"><h2>נכסים לבדיקה</h2><a href="#/opps?decision=all&market=sale">כל ההזדמנויות <ArrowLeft size={14}/></a></div>

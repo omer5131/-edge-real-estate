@@ -29,14 +29,25 @@ await page.route('**/api/**',async route=>{
 });
 try{
  await page.goto(base+'/#/radar');
- await page.getByRole('heading',{name:'מה כדאי לבדוק עכשיו?'}).waitFor();
+ await page.getByRole('heading',{name:'סקירת השקעות'}).waitFor();
+ await page.locator('.home-property').first().waitFor({state:'visible'});
+ assert.equal(await page.locator('.home-property').count(),2);
+ const firstCard=await page.locator('.home-property').first().boundingBox();
+ assert.ok(firstCard&&firstCard.y<330,'first property must appear high on mobile home: '+JSON.stringify(firstCard));
+ const secondCard=await page.locator('.home-property').nth(1).boundingBox();
+ assert.ok(secondCard&&secondCard.y+secondCard.height<760,'two complete properties fit above mobile navigation: '+JSON.stringify(secondCard));
+ assert.ok(await page.locator('.investment-home').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'home must not horizontally overflow');
+ await page.locator('.home-kpis').getByText('טרם הוערכו',{exact:true}).waitFor();
+ await page.getByRole('heading',{name:'אזורי מיקוד'}).waitFor();
+ await page.locator('.home-area-row').getByText('קריית בדיקה',{exact:true}).waitFor();
+ await page.screenshot({path:'home-mobile-check.png',fullPage:true});
  await page.getByRole('link',{name:'בעדיפות שלי',exact:true}).click();
  await page.getByRole('heading',{name:'מודעות מדורגות לבדיקה'}).waitFor();
  await page.waitForFunction(()=>document.querySelector('select option[value=prioritized]')?.selected);
  await page.waitForTimeout(100);
  assert.equal(seenPrioritized,true);
  await page.goto(base+'/#/radar');
- await page.getByRole('heading',{name:'תור המחקר'}).waitFor();
+ await page.getByRole('heading',{name:'נכסים לבדיקה'}).waitFor();
  await page.getByRole('link',{name:'כל ההזדמנויות'}).click();
  await page.locator('.candidate-mobile article').first().waitFor({state:'visible'});
  assert.equal(await page.locator('.screening-table').isVisible(),false,'wide table is hidden on mobile');

@@ -93,3 +93,5 @@
  .investment-home .home-area-row,.investment-home .home-area-labels{padding:8px 10px}
 }
 @media(max-width:360px){.investment-home .home-heading h1{font-size:18px}.investment-home .home-add-button{font-size:11px;padding:7px}.investment-home .home-availability{margin-inline-start:0}.investment-home .home-property-price strong{font-size:15px}}
+
+.investment-home .home-subline-actions{display:flex;align-items:center;gap:8px}.investment-home .home-subline-actions a{min-height:30px}@media(max-width:720px){.investment-home .home-subline{row-gap:0}.investment-home .home-subline-actions{gap:6px}}
