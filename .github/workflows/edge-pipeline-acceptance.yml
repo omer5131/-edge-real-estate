@@ -1,7 +1,7 @@
 name: Edge pipeline acceptance
 on:
   push:
-    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids, edge-research-progress, edge-compact-home, review/investor-decision-2026-12-22, review/decision-intelligence-2026-12-22]
+    branches: [edge-data-pipeline-quality, edge-unified-research, edge-fast-research, edge-address-research, edge-research-aids, edge-research-progress, edge-compact-home, review/investor-decision-2026-12-22, review/decision-intelligence-2026-12-22, review/statutory-planning-2026-12-22]
     paths:
       - 'server/**'
       - 'api/**'
@@ -17,6 +17,7 @@ on:
       - 'tests/deal-engine.test.mjs'
       - 'tests/research-browser-smoke.mjs'
       - 'tests/investment-decision.test.mjs'
+      - 'tests/statutory-planning.test.mjs'
       - '.github/workflows/edge-pipeline-acceptance.yml'
   workflow_dispatch:
 permissions:
@@ -38,7 +39,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p tsconfig.server.json --noEmit false --outDir .server-test
-      - run: node --test tests/investment-decision.test.mjs tests/candidate-research-progress.test.mjs tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
+      - run: node --test tests/statutory-planning.test.mjs tests/investment-decision.test.mjs tests/candidate-research-progress.test.mjs tests/candidate-scenario.test.mjs tests/deal-engine.test.mjs tests/candidate-assessment.test.mjs tests/source-quality.test.mjs tests/over-api.test.mjs tests/yad2.test.mjs tests/yad2-pipeline.test.mjs tests/yad2-location.test.mjs
       - run: node --experimental-strip-types --test tests/research-evidence-format.test.mjs
       - run: npm run build
       - name: Repeat build on the same checkout

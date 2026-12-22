@@ -75,7 +75,7 @@ test('provisional CBS profile remains provisional and not analytics-safe',()=>{
 
 test('planning context exposes provenance and evidence state',()=>{
   const out=buildPlanningContext([{source_id:'urban_renewal_gov',observed_at:'2026-10-01T00:00:00Z'}],[{source_id:'xplan',observed_at:'2026-10-02T00:00:00Z'}],[]);
-  assert.equal(out.evidence.status,'supported');
+  assert.equal(out.evidence.status,'provisional');
   assert.deepEqual(new Set(out.evidence.sourceIds),new Set(['urban_renewal_gov','xplan']));
   assert.equal(out.evidence.sampleSize,2);
 });

@@ -1,6 +1,7 @@
 
 import { sql } from '../db.js';
-import { sha256, text, pick, int } from '../normalize.js';
+import { sha256 } from '../normalize.js';
+import { parseXplanAttributes } from '../statutoryPlanning.js';
 
 const SERVICE='https://ags.iplan.gov.il/arcgisiplan/rest/services/PlanningPublic/Xplan/MapServer';
 const TARGETS=[
@@ -20,7 +21,6 @@ async function getJson(url:string){
     return JSON.parse(body);
   }finally{clearTimeout(t)}
 }
-function attr(a:any,names:string[]){for(const n of names){if(a?.[n]!=null&&String(a[n]).trim())return a[n]}return null}
 function polygonGeoJSON(g:any){
   if(!g?.rings||!Array.isArray(g.rings)||!g.rings.length)return null;
   return JSON.stringify({type:'Polygon',coordinates:g.rings});
@@ -30,11 +30,17 @@ export async function ingestXplan(runId:string){
   const layers=(root.layers||[]).filter((l:any)=>/plan|תכנ|קווים|blue/i.test(String(l.name||''))).slice(0,6);
   if(!layers.length && root.layers?.length) layers.push(...root.layers.slice(0,3));
   let fetched=0,inserted=0,updated=0,errors=0;
+  // Recover existing source keys from linked raw attributes before introducing stable IDs.
+  // Keep one legacy key when uniquely identified; do not collapse multiple stored plans.
+  const old=await sql`SELECT q.source_plan_id,q.plan_number,r.payload->'attributes' attributes FROM planning_plans q LEFT JOIN raw_records r ON r.id=q.raw_record_id WHERE q.source_id='xplan'`;
+  const identities=new Map<string,Set<string>>(),knownIdentity=new Map<string,string|null>();
+  const remember=(key:string,id:string)=>{const ids=identities.get(key)||new Set<string>();ids.add(id);identities.set(key,ids)};
+  const keys=(layer:any,a:ReturnType<typeof parseXplanAttributes>)=>[a.identity?layer+':id:'+a.identity:null,a.plan_number?layer+':number:'+a.plan_number:null].filter(Boolean) as string[];
+  for(const row of old){const layer=String(row.source_plan_id).split(':')[0],p=parseXplanAttributes(row.attributes),key=String(row.source_plan_id);knownIdentity.set(key,p.identity);for(const k of keys(layer,{...p,plan_number:p.plan_number||row.plan_number}))remember(k,key)}
 
   for(const target of TARGETS){
     const n=await sql`SELECT id FROM neighborhoods WHERE slug=${target.slug} LIMIT 1`;
     if(!n.length)continue;
-    const nid=String(n[0].id);
     for(const layer of layers){
       try{
         const d=0.015;
@@ -45,31 +51,45 @@ export async function ingestXplan(runId:string){
         u.searchParams.set('spatialRel','esriSpatialRelIntersects');u.searchParams.set('outFields','*');u.searchParams.set('returnGeometry','true');
         u.searchParams.set('resultRecordCount','150');
         const p=await getJson(u.toString());
+        if(p.error)throw new Error('XPLAN source returned an error');
+        if(p.exceededTransferLimit===true)errors++; // bounded collection is not complete coverage
         for(const f of p.features||[]){
           fetched++;
           const a=f.attributes||{};
-          const ext=String(attr(a,['OBJECTID','ObjectId','OID','ID','PLAN_ID','MIVAT_CODE','ENTITY_ID'])??sha256({layer:layer.id,a}));
+          const parsed=parseXplanAttributes(a);
+          const candidates=new Set(keys(layer.id,parsed).flatMap(k=>Array.from(identities.get(k)||[])));
+          const generated=layer.id+':'+(parsed.identity?'id:'+parsed.identity:parsed.plan_number?'number:'+parsed.plan_number:sha256({layer:layer.id,a}));
+          const candidate=candidates.size===1?[...candidates][0]:null;
+          const identityConflict=Boolean(candidate&&parsed.identity&&knownIdentity.get(candidate)&&knownIdentity.get(candidate)!==parsed.identity);
+          const sourceKey=candidate&&!identityConflict?candidate:generated;
+          // Retain raw payload for ambiguous legacy identities without manufacturing a new canonical row.
           const h=sha256({layer:layer.id,feature:f});
           const raw=await sql`
             INSERT INTO raw_records(source_id,external_id,entity_hint,payload_hash,payload,ingestion_run_id)
-            VALUES('xplan',${layer.id+':'+ext},'planning_plan',${h},${JSON.stringify(f)}::jsonb,${runId}::uuid)
+            VALUES('xplan',${sourceKey},'planning_plan',${h},${JSON.stringify(f)}::jsonb,${runId}::uuid)
             ON CONFLICT(source_id,external_id,payload_hash) DO UPDATE SET observed_at=now()
             RETURNING id`;
-          const plan=text(attr(a,['PL_NUMBER','PLAN_NUM','PLAN_NUMBER','MIVAT_CODE','MISPAR_TOCHNIT','PLAN_NO']));
-          const name=text(attr(a,['PL_NAME','PLAN_NAME','NAME','SHEM_TOCHNIT','ENTITY_NAME']))||('XPLAN '+(plan||ext));
-          const status=text(attr(a,['STATUS','PLAN_STATUS','STAGE','STATUS_DESC','MATZAV']));
-          const authority=text(attr(a,['AUTHORITY','AUTH_NAME','PL_AUTHORITY','MOSAD_TICHNUN']));
-          const units=int(attr(a,['HOUSING_UNITS','NUM_OF_UNITS','YECHIDOT_DIUR','UNITS']));
+          if(candidates.size>1||identityConflict||!parsed.plan_number){errors++;continue}
+          const plan=parsed.plan_number,name=parsed.name||plan,status=parsed.status,authority=parsed.authority,units=parsed.housing_units;
+          const localJurisdiction=Array.from(new Set([parsed.jurisdictions,parsed.jurisdiction].flatMap(v=>(v||'').split(/[,;،]/).map(s=>s.trim()).filter(Boolean))));
+          const city=localJurisdiction.length===1?localJurisdiction[0]:null;
           const gj=polygonGeoJSON(f.geometry);
-          const existed=await sql`SELECT 1 FROM planning_plans WHERE source_id='xplan' AND source_plan_id=${layer.id+':'+ext}`;
+          const existed=await sql`SELECT 1 FROM planning_plans WHERE source_id='xplan' AND source_plan_id=${sourceKey}`;
           await sql`
-            INSERT INTO planning_plans(source_id,source_plan_id,neighborhood_id,plan_number,name,status,authority,housing_units,source_url,geom,raw_record_id)
-            VALUES('xplan',${layer.id+':'+ext},${nid}::uuid,${plan},${name},${status},${authority},${units},
-              ${'https://ags.iplan.gov.il/'},CASE WHEN ${gj}::text IS NULL THEN NULL ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(${gj}),4326)) END,${Number(raw[0].id)})
-            ON CONFLICT(source_id,source_plan_id) DO UPDATE SET neighborhood_id=EXCLUDED.neighborhood_id,plan_number=COALESCE(EXCLUDED.plan_number,planning_plans.plan_number),
-              name=EXCLUDED.name,status=COALESCE(EXCLUDED.status,planning_plans.status),authority=COALESCE(EXCLUDED.authority,planning_plans.authority),
-              housing_units=COALESCE(EXCLUDED.housing_units,planning_plans.housing_units),geom=COALESCE(EXCLUDED.geom,planning_plans.geom),
+            WITH parsed_geom AS (SELECT CASE WHEN ${gj}::text IS NULL THEN NULL ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(${gj}),4326)) END geom),
+            valid_geom AS (SELECT CASE WHEN ST_IsValid(geom) THEN geom ELSE NULL END geom FROM parsed_geom),
+            assigned AS (SELECT CASE WHEN count(*)=1 THEN (array_agg(n.id))[1] ELSE NULL END neighborhood_id
+              FROM neighborhoods n JOIN cities c ON c.id=n.city_id CROSS JOIN valid_geom g
+              WHERE n.is_focus AND c.name_he=${city} AND n.geom && g.geom AND CASE WHEN ST_IsValid(n.geom) THEN ST_Intersects(n.geom,g.geom) ELSE false END)
+            INSERT INTO planning_plans(source_id,source_plan_id,neighborhood_id,plan_number,name,status,authority,housing_units,source_url,geom,raw_record_id,source_updated_at)
+            SELECT 'xplan',${sourceKey},a.neighborhood_id,${plan},${name},${status},${authority},${units},
+              ${parsed.source_url||'https://ags.iplan.gov.il/'},g.geom,${Number(raw[0].id)},${parsed.source_updated_at}::timestamptz FROM valid_geom g CROSS JOIN assigned a
+            ON CONFLICT(source_id,source_plan_id) DO UPDATE SET neighborhood_id=EXCLUDED.neighborhood_id,plan_number=EXCLUDED.plan_number,
+              name=EXCLUDED.name,status=EXCLUDED.status,authority=EXCLUDED.authority,housing_units=EXCLUDED.housing_units,
+              source_url=EXCLUDED.source_url,geom=EXCLUDED.geom,source_updated_at=EXCLUDED.source_updated_at,
               raw_record_id=EXCLUDED.raw_record_id,observed_at=now()`;
+          knownIdentity.set(sourceKey,parsed.identity);
+          for(const k of keys(layer.id,parsed))remember(k,sourceKey);
           existed.length?updated++:inserted++;
         }
       }catch(e){errors++;console.error('xplan',target.slug,layer.id,e)}
