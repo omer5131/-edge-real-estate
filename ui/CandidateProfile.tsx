@@ -89,14 +89,18 @@ function RenewalScenario({evidence}:{evidence:any[]}){
 function ResearchHighlights({evidence,research,onNavigate}:{evidence:any[];research:any;onNavigate:(tab:string)=>void}){
  const entries=evidence||[];
  const alternative=entries.find(e=>e.task_key==='property_details'&&e.facts?.source_type==='alternate_listing_price'&&Number(e.facts?.asking_price_nis)>0);
+ const exactFeed=entries.find(e=>e.task_key==='property_details'&&e.relation==='exact_listing_id'&&e.facts?.source_type==='exact_indexed_feed_listing');
+ const history=entries.find(e=>e.task_key==='property_details'&&e.facts?.source_type==='alternate_listing_price_history'&&Number(e.facts?.previous_asking_price_nis)>0&&Number(e.facts?.asking_price_nis)>0);
  const official=entries.find(e=>e.task_key==='renewal_membership'&&e.source_kind==='official_planning'&&e.relation==='address_attributes_match'&&e.facts?.source_type==='municipal_address_list');
  const external=entries.find(e=>e.task_key==='sales_comparables'&&e.facts?.source_type==='reported_building_transaction'&&e.facts?.deal_date&&e.facts?.amount_nis);
  const parcelSales=Array.isArray(research?.parcel_sales)?research.parcel_sales:[];
  const latest=parcelSales.filter((x:any)=>x.full_ownership_context===true).sort((a:any,b:any)=>String(b.deal_date).localeCompare(String(a.deal_date)))[0];
  const rentEntry=entries.find(e=>e.task_key==='rent_evidence'&&e.relation==='address_attributes_match'&&evidenceRentRows(e.facts).length);
  const rent=rentEntry?evidenceRentRows(rentEntry.facts)[0]:null;
- if(!alternative&&!official&&!external&&!latest&&!rent)return null;
+ if(!alternative&&!exactFeed&&!history&&!official&&!external&&!latest&&!rent)return null;
  return <article className="decision-checks"><h2>ממצאים שימושיים מהמחקר</h2>
+ {exactFeed&&<div className="renewal-finding"><strong>פרטי מודעה לפי מזהה בפיד: {money(exactFeed.facts.asking_price_nis)} · {num(exactFeed.facts.area_sqm)} מ״ר</strong><p>נצפה {date(exactFeed.facts.observed_on||exactFeed.source_date)} · שטח מדווח, לא שטח רשום או זמינות מאומתת. <ListingSource url={exactFeed.source_url}/></p></div>}
+ {history&&<div className="renewal-finding"><strong>היסטוריית מחיר שדווחה: {money(history.facts.previous_asking_price_nis)} — {money(history.facts.asking_price_nis)}</strong><p>{date(history.facts.first_seen_date)} עד {date(history.facts.last_price_change_date)} · מחירי בקשה לפי מקור משני, לא עסקה או הנחת שווי. <ListingSource url={history.source_url}/></p></div>}
  {alternative&&<div className="renewal-finding"><strong>מחיר מבוקש בפרסום חלופי: {money(alternative.facts.asking_price_nis)}</strong><p>{date(alternative.facts.last_bumped)} · התאמת כתובת ופרטים, לא מחיר נוכחי מאומת. <ListingSource url={alternative.source_url}/></p></div>}
  {external&&<div className="renewal-finding"><strong>עסקה מדווחת בכתובת: {money(external.facts.amount_nis)}</strong><p>{date(external.facts.deal_date)} · {num(external.facts.area_sqm)} מ״ר · מקור משני; {Number(external.facts.ownership_fraction)===1?'זכויות מלאות לפי המקור':'שיעור זכויות לא אומת'} <button onClick={()=>onNavigate('comps')}>השוואות</button></p></div>}
  {latest&&<div className="renewal-finding"><strong>עסקת מלוא זכויות בחלקה: {money(latest.amount_nis)}</strong><p>{date(latest.deal_date)} · {num(latest.area_sqm)} מ״ר · {latest.grade==='official_exact'?'שיוך חלקה רשמי; לא אותה יחידה':'חלקה לפי מקור משני; לא אותה יחידה בהכרח'} <button onClick={()=>onNavigate('comps')}>כל עסקאות החלקה</button></p></div>}
