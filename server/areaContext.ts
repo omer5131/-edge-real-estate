@@ -1,4 +1,5 @@
 import {queryDatabase} from './db.js';
+import {readStatutoryPlanning} from './statutoryPlanning.js';
 import {normalizeConfidence} from './contracts/investmentContext.js';
 import type {EvidenceMeta,MarketMetric,NeighborhoodIntelligenceResponse} from './contracts/investmentContext.js';
 
@@ -18,7 +19,7 @@ export function buildAreaIntelligenceFromRows(input:any):NeighborhoodIntelligenc
   const futureEvidence=(source:string,count:number,observedAt:unknown):EvidenceMeta=>({status:count>0?'supported':'insufficient_evidence',confidence:count>0?.8:null,sampleSize:count,observedAt:observedAt?String(observedAt):null,modelVersion:'future-context-v1',sourceIds:[source],notes:[]});
   const renewal=input?.renewal??{},planning=input?.planning??{},infrastructure=input?.infrastructure??{};
   const renewalEvidence=futureEvidence('renewal_projects',Number(renewal.count||0),renewal.observed_at);
-  const planningEvidence=futureEvidence('planning_plans',Number(planning.count||0),planning.observed_at);
+  const planningEvidence:EvidenceMeta={status:planning.count>0?'provisional':'insufficient_evidence',confidence:null,sampleSize:planning.count??null,observedAt:planning.observed_at??null,modelVersion:'statutory-planning-v1',sourceIds:['planning_plans','raw_records'],notes:['Distinct local plans with geometry intersection and source jurisdiction, provisional neighborhood context only. Missing count or units does not mean none.']};
   const infrastructureEvidence=futureEvidence('infrastructure_projects',Number(infrastructure.count||0),infrastructure.observed_at);
   const mappingSupported=mappings.length>0&&mappings.every((m:any)=>Boolean(m.analytics_safe));
   const mappingEvidence:EvidenceMeta={status:mappingSupported?'supported':mappings.length?'provisional':'insufficient_evidence',confidence:mappings.length?Math.min(...mappings.map((m:any)=>normalizeConfidence(m.mapping_confidence)??0)):null,sampleSize:mappings.length,observedAt:mappings[0]?.mapped_at??null,modelVersion:mappings[0]?.mapping_version??'geo-crosswalk-v1',sourceIds:[...new Set<string>(mappings.map((m:any)=>m.mapping_method==='official_crosswalk'?'cbs':'curated_crosswalk'))],notes:mappingSupported?[]:['At least one statistical-area mapping is not yet analytics-safe.']};
@@ -53,7 +54,7 @@ export function buildAreaIntelligenceFromRows(input:any):NeighborhoodIntelligenc
       metric('renewal_planned_units','Planned renewal units',numberOrNull(renewal.planned_units),'units',null,renewalEvidence)
     ],
     planning:[
-      metric('planning_plan_count','Planning plans',Number(planning.count||0),'count',null,planningEvidence),
+      metric('planning_plan_count','Local statutory plans intersecting provisional area',numberOrNull(planning.count),'count',null,planningEvidence),
       metric('planning_housing_units','Housing units in plans',numberOrNull(planning.housing_units),'units',null,planningEvidence)
     ],
     infrastructure:[metric('infrastructure_project_count','Infrastructure projects',Number(infrastructure.count||0),'count',null,infrastructureEvidence)],
@@ -69,8 +70,8 @@ export async function getAreaContext(neighborhoodId:string){
     queryDatabase("select n.id::text neighborhood_id,n.slug,n.name_he,c.name_he city_name from neighborhoods n join cities c on c.id=n.city_id where n.id=$1::uuid",[neighborhoodId]),
     queryDatabase("select s.stat_area_code,s.year boundary_year,m.overlap_ratio::float8,m.mapping_method,m.mapping_confidence::float8,m.mapping_version,m.mapped_at,m.source_evidence,(m.mapping_method='official_crosswalk' and m.mapping_confidence>=.9) analytics_safe from neighborhood_stat_area_map m join statistical_areas s on s.id=m.stat_area_id where m.neighborhood_id=$1::uuid order by m.mapping_confidence desc,s.stat_area_code",[neighborhoodId]),
     queryDatabase("select count(*)::int count,sum(planned_units)::float8 planned_units,max(observed_at) observed_at from renewal_projects where neighborhood_id=$1::uuid",[neighborhoodId]),
-    queryDatabase("select count(*)::int count,sum(housing_units)::float8 housing_units,max(observed_at) observed_at from planning_plans where neighborhood_id=$1::uuid",[neighborhoodId]),
+    readStatutoryPlanning(queryDatabase,neighborhoodId),
     queryDatabase("select count(*)::int count,max(observed_at) observed_at from infrastructure_projects where neighborhood_id=$1::uuid",[neighborhoodId])
   ]);
-  return buildAreaIntelligenceFromRows({summary:summaryRows[0]??null,cbs:cbsRows[0]??null,identity:identityRows[0]??null,mappings,renewal:renewalRows[0]??{},planning:planningRows[0]??{},infrastructure:infrastructureRows[0]??{}});
+  return buildAreaIntelligenceFromRows({summary:summaryRows[0]??null,cbs:cbsRows[0]??null,identity:identityRows[0]??null,mappings,renewal:renewalRows[0]??{},planning:{count:planningRows?.local_plan_count?planningRows.local_plan_count:null,housing_units:null,observed_at:planningRows?.plans.map(p=>p.observed_at).filter(Boolean).sort().at(-1)??null},infrastructure:infrastructureRows[0]??{}});
 }
