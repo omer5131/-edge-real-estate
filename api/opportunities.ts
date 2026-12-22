@@ -2,6 +2,7 @@ import type { VercelRequest,VercelResponse } from '@vercel/node';
 import { sql,queryDatabase } from '../server/db.js';
 import {createDealForListing,deleteNote,getDealBundle,listDeals,saveNote,saveScenario,setDealStage,setOffer,updateDueDiligence,updateNextAction,saveTask,createDdItem} from '../server/dealWorkflow.js';
 import {CANDIDATE_SCREENING_QUERY} from '../server/candidateScreening.js';
+import {readAreaDecision,buildCandidateDecision} from '../server/investmentDecision.js';
 import {readCandidateSections} from '../server/candidateResearchProgress.js';
 import {ingestExternalListing,recentExternalIntakes} from '../server/externalListingIngestion.js';
 
@@ -84,6 +85,14 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
  if(req.method!=='GET')return res.status(405).json({error:'method_not_allowed'});
 
  const mode=String(req.query.mode||'');
+ if(mode==='area_decision'){
+  try{
+   const id=String(req.query.neighborhoodId||'');
+   if(id&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))return res.status(400).json({error:'invalid_neighborhood'});
+   const areas=await readAreaDecision(queryDatabase,id||null);
+   res.setHeader('Cache-Control','no-store');return res.json({areas});
+  }catch{return res.status(503).json({error:'area_decision_unavailable'});}
+ }
  if(mode==='candidate_compare'){
   try{
    const ids=String(req.query.ids||'').split(',').filter(Boolean);
@@ -112,6 +121,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    if(!rows.length)return res.status(404).json({error:'candidate_not_found'});
    const row=rows[0];
    const {rows:sections,unavailableSections}=await readCandidateSections({
+    areaDecision:()=>row.neighborhood_id?readAreaDecision(queryDatabase,row.neighborhood_id):Promise.resolve([]),
     area:()=>row.neighborhood_id?queryDatabase("SELECT m.*,i.sale_discovered,i.rent_discovered,i.sale_verified,i.rent_verified,i.indicative_discovered_rent,i.indicative_rent_sample,i.latest_rent_retrieval FROM edge_research_area_metrics_v1 m JOIN edge_research_area_inventory_v1 i USING(neighborhood_id) WHERE m.neighborhood_id=$1",[row.neighborhood_id]):Promise.resolve([]),
     rent:()=>market==='sale'?queryDatabase('SELECT * FROM edge_candidate_rent_context_v1 WHERE listing_id=$1',[id]):Promise.resolve([]),
     tasks:()=>queryDatabase('SELECT task_key,priority,label,required_evidence FROM edge_candidate_research_queue_v1 WHERE market=$1 AND listing_id=$2 ORDER BY priority,task_key',[market,id]),
@@ -123,8 +133,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     assessmentHistory:()=>queryDatabase('SELECT captured_at,state FROM edge_candidate_assessment_history WHERE market=$1 AND listing_id=$2 ORDER BY id DESC LIMIT 12',[market,id]),
     marketResearch:()=>market==='sale'?queryDatabase(`SELECT (SELECT to_jsonb(h) FROM edge_candidate_market_evidence_v1 h WHERE market=$1 AND listing_id=$2) AS market_evidence,(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.grade,l.gush,l.helka),'[]'::jsonb) FROM edge_candidate_parcel_links_v1 l WHERE market=$1 AND listing_id=$2) AS parcel_links,(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.deal_date DESC),'[]'::jsonb) FROM (SELECT * FROM edge_candidate_parcel_sales_v1 WHERE market=$1 AND listing_id=$2 ORDER BY deal_date DESC LIMIT 40)p) AS parcel_sales`,[market,id]):Promise.resolve([])
    });
-   const {area,rent,tasks,geography,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch}=sections;
-   res.setHeader('Cache-Control','no-store');return res.json({row,area:area[0]||null,rent:rent[0]||null,tasks,geography:geography[0]||null,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch:marketResearch[0]||null,unavailableSections});
+   const {area,rent,tasks,geography,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch,areaDecision}=sections;
+   res.setHeader('Cache-Control','no-store');return res.json({row,area:area[0]||null,rent:rent[0]||null,tasks,geography:geography[0]||null,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch:marketResearch[0]||null,areaDecision:areaDecision[0]||null,decisionBrief:market==='sale'?buildCandidateDecision(row,areaDecision[0],marketResearch[0],rent[0],renewal,researchEvidence,unavailableSections):null,unavailableSections});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
  if(mode==='screening'){
