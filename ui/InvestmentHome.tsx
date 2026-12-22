@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {ArrowLeft,Plus,RefreshCw,X,ChevronLeft,Search,Bookmark} from 'lucide-react';
 import './initial-screening.css';
+import {AreaDecisionComparison} from './AreaDecisionContext';
 
 const money=(v:any)=>v==null?'לא ידוע':'₪'+Math.round(Number(v)).toLocaleString('he-IL');
 const count=(v:any)=>v==null?'—':Number(v).toLocaleString('he-IL');
@@ -57,7 +58,7 @@ export default function InvestmentHome({areas}:{areas:any[]}){
  <div className="home-property-list">{visible.map((r:any)=><CandidateRow key={r.market+':'+r.listing_id} r={r}/>)}</div>
  {rows.length>4&&<button className="home-show-more" onClick={()=>setExpanded(x=>!x)}>{expanded?'הצג פחות':'הצג עוד '+count(rows.length-4)+' נכסים'}<ChevronLeft size={14}/></button>}
  </section>
- {areas.length>0&&<section className="home-areas-section"><div className="home-list-head"><h2>אזורי מיקוד</h2><a href="#/areas">מחקר אזורי <ArrowLeft size={14}/></a></div><div className="home-area-table"><div className="home-area-labels"><span>שכונה</span><span>חציון למ״ר</span><span>עסקאות בשנה</span></div>{areas.map(a=><a key={a.id} href={'#/areas?neighborhoodId='+encodeURIComponent(a.id)} className="home-area-row"><div><strong>{a.name}</strong><small>{a.city}</small></div><div><strong>{money(a.avg_price_sqm)}</strong><small>{a.latest_deal_date?'עד '+shortDate(a.latest_deal_date):'מועד לא ידוע'}</small></div><span>{count(a.transactions_12m)}</span></a>)}</div></section>}
+ {areas.length>0&&<section className="home-areas-section"><div className="home-list-head"><h2>אזורי מיקוד</h2><a href="#/areas">מחקר אזורי <ArrowLeft size={14}/></a></div><div className="home-area-table"><div className="home-area-labels"><span>שכונה</span><span>חציון למ״ר</span><span>עסקאות בשנה</span></div>{areas.map(a=><a key={a.id} href={'#/areas?neighborhoodId='+encodeURIComponent(a.id)} className="home-area-row"><div><strong>{a.name}</strong><small>{a.city}</small></div><div><strong>{money(a.avg_price_sqm)}</strong><small>{a.latest_deal_date?'עד '+shortDate(a.latest_deal_date):'מועד לא ידוע'}</small></div><span>{count(a.transactions_12m)}</span></a>)}</div><AreaDecisionComparison/></section>}
  <div className="home-secondary-links"><a href="#/research?decision=all&market=sale"><Search size={16}/>חיפוש לפי נכס</a><a href="#/renewal">פרויקטי התחדשות<ArrowLeft size={14}/></a></div>
  </section>
 }

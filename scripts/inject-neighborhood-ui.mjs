@@ -193,6 +193,7 @@ if(!researchUnified.includes('<InitialScreening research/>'))throw Error('Unifie
 fs.writeFileSync(edgePath,researchUnified);
 
 fs.copyFileSync('ui/InvestmentHome.tsx','src/components/InvestmentHome.tsx');
+fs.copyFileSync('ui/AreaDecisionContext.tsx','src/components/AreaDecisionContext.tsx');
 let homeShell=fs.readFileSync(edgePath,'utf8');
 if(!homeShell.includes("import InvestmentHome from"))homeShell="import InvestmentHome from './components/InvestmentHome';\n"+homeShell;
 homeShell=homeShell.replace("['radar','רדאר',MapPinned]","['radar','בית',MapPinned]").replace("['renewal','פרויקטים',Layers3],","").replace("['data','נתונים',Database],['admin','ניהול',Settings]","");
