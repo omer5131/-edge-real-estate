@@ -27,7 +27,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const statement=buildResearchQuery(d,input);
       const results=await databaseTransaction([{text:"SET LOCAL statement_timeout='8s'"},{text:statement.text,params:statement.params}]);
       const rows=results[1];
-      return res.json({dataset:d.slug,rows,limit:statement.limit,offset:statement.offset,nextOffset:rows.length===statement.limit?statement.offset+rows.length:null,collection:state,grain:d.grain,caveats:d.caveats});
+      const accessDenied=/OVER HTTP (401|403)\b/.test(String(state?.last_error??''));
+      return res.json({dataset:d.slug,rows,limit:statement.limit,offset:statement.offset,nextOffset:rows.length===statement.limit?statement.offset+rows.length:null,collection:state,
+        sourceAccess:{localRead:'available',upstream:accessDenied?'authorization_required':state?.status==='failed'?'sync_failed':state?.last_success_at?'last_success_recorded':'not_verified',lastSuccessfulSync:state?.last_success_at??null,lastAttempt:state?.last_checked_at??null,freshnessVerified:false,warning:accessDenied?'Upstream denied access; these are stored historical records, not a current feed.':null},grain:d.grain,caveats:d.caveats});
     }
     // Vercel cron uses authenticated GET; ordinary GET requests remain read-only.
     if (req.method === 'GET' && authorized && (!req.query.mode || req.query.mode === 'sync')) {

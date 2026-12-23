@@ -119,3 +119,20 @@ test('focused scope migration disables nationwide scopes and preserves later con
  await db.query("UPDATE yad2_crawl_scopes SET enabled=false WHERE id='recent-haifa-sale'");await db.exec(migration);
  assert.equal((await db.query('SELECT * FROM yad2_crawl_scopes WHERE enabled')).rows.length,5);await db.close();
 });
+
+test('December native feed supports yad2 bucket, promoted items and does not use approvedAt as publication',()=>{
+ const base={token:'native123',price:1300000,address:{city:{id:4000,text:'חיפה'},street:{text:'Test'}},additionalDetails:{roomsCount:3,squareMeter:80},dates:{approvedAt:'2026-12-20T10:00:00'}};
+ const promoted={...base,token:'promoted1',dates:{createdAt:'2026-12-21T10:00:00'}};
+ const similar={...base,token:'similar1'};
+ const html=(feed)=>[base,promoted,similar].map(item=>'<a href="/realestate/item/coastal-north/'+item.token+'">Listing</a>').join('')+'<script id="__NEXT_DATA__">'+JSON.stringify({props:{pageProps:{feed,initialSearchFormInputs:{page:1}}}})+'</script>';
+ const url='https://www.yad2.co.il/realestate/forsale?city=4000';
+ const result=validatePage(parseYad2Html(html({yad2:[base],platinum:[promoted],lookalike:[similar],pagination:{total:80,totalPages:2}}),url,true));
+ assert.deepEqual(result.listings.map(x=>normalizeListing(x).id),['native123','promoted1']);
+ assert.equal(result.listings[0].published_at,null);
+ assert.equal(result.listings[0].source_dates.approvedAt,'2026-12-20T10:00:00');
+ assert.equal(result.listings[1].published_at,'2026-12-21');
+ assert.equal(new URL(result.next_url).searchParams.get('city'),'4000');
+ assert.equal(new URL(result.next_url).searchParams.get('page'),'2');
+ assert.throws(()=>parseYad2Html(html({unknown:[base],pagination:{total:1,totalPages:1}}),url,true),/unsupported Yad2/);
+ assert.throws(()=>parseYad2Html(html({yad2:[],pagination:{total:1,totalPages:1}}),url,true),/No native Yad2/);
+});
