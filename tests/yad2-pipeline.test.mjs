@@ -102,3 +102,27 @@ test('a downstream projection failure leaves durable data available for an offli
   assert.equal(retry.ok,true);assert.equal(projections,2);assert.equal((await db.query('SELECT * FROM yad2_listing_changes')).rows.length,1);
  }finally{await db.close();}
 });
+
+test('failed source validation does not create a backfill baseline or cursor',async()=>{
+ const {db,deps}=await setup();try{
+  const state=await db.query("SELECT cycle_id, cycle_started_at,backfill_started_at,last_completed_at FROM yad2_crawl_scopes WHERE id='israel-rent'");
+  const first=await collectYad2({...deps,fetch:async()=>new Response('forbidden',{status:403})});
+  assert.equal(first.ok,false);
+  const after=await db.query("SELECT cycle_id, cycle_started_at,backfill_started_at,last_completed_at FROM yad2_crawl_scopes WHERE id='israel-rent'");
+  assert.deepEqual(after.rows,state.rows);
+ }finally{await db.close();}
+});
+test('search discovery is never processed until a verified detail replaces its eligibility context',async()=>{
+ const {db,deps}=await setup();try{
+  const candidate=item('search1');
+  const [{id:crawl}]=(await db.query("INSERT INTO yad2_crawls DEFAULT VALUES RETURNING id")).rows;
+  const [{id:page}]=(await db.query("INSERT INTO yad2_source_pages(scope_id,crawl_id,url,provider,payload,context) VALUES('israel-rent',$1,'https://www.yad2.co.il/realestate/rent','web-search','{}','{}') RETURNING id",[crawl])).rows;
+  await db.query("INSERT INTO yad2_source_records(market,listing_id,scope_id,crawl_id,page_id,provider,payload,context,state) VALUES('rent','search1','israel-rent',$1,$2,'web-search',$3::jsonb,'{\"verification_pending\":true,\"discovery\":{\"origin\":\"search\"}}','awaiting_detail')",[crawl,page,JSON.stringify({url:'https://www.yad2.co.il/realestate/item/search1',city:'חיפה'})]);
+  const result=await collectYad2({...deps,fetch:async(_url,opts)=>new Response(JSON.parse(opts.body).url.includes('/item/')?detail(candidate):feed([candidate]))});
+  assert.equal(result.ok,true);
+  const [record]=(await db.query("SELECT * FROM yad2_source_records WHERE listing_id='search1'")).rows;
+  assert.equal(record.state,'ready');assert.equal(record.provider,'brightdata');assert.equal(record.context.verification_pending,undefined);assert.equal(record.context.discovery.origin,'search');assert.ok(record.context.baseline);
+  await processYad2(deps);
+  assert.equal((await db.query("SELECT listing_id FROM yad2_dataset")).rows[0].listing_id,'search1');
+ }finally{await db.close();}
+});

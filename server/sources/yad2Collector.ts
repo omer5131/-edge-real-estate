@@ -24,13 +24,23 @@ export async function collectYad2(deps:any={}) {
    if(env.YAD2_SCOPE_ID&&scope.id!==env.YAD2_SCOPE_ID)continue;
    currentScope=scope.id;await lease.renew();
    await db.query('UPDATE yad2_crawl_scopes SET collector_attempted_at=now() WHERE id=$1',[scope.id]);
+   if(scope.config?.inventory_mode==='full'&&(env.YAD2_SOURCE_PERMISSION_CONFIRMED!=='true'||!scope.config?.license_reference))throw Error('Full inventory requires documented source permission; collection disabled');
+   // Verify source access before creating a new baseline (or repairing a legacy checkpoint).
+   // A previously persisted active page can be resumed without downloading it again.
+   let firstPayload:any=null;
+   const activePage=scope.cycle_id?(await db.query("SELECT id FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL AND provider<>'web-search' LIMIT 1",[scope.id,scope.cycle_id]))[0]:null;
+   if(!activePage){
+    const firstUrl=yad2Url(scope.cursor_url??scope.url,scope.market);
+    firstPayload=validatePage(await load(firstUrl,true));
+   }
    if(!scope.cycle_id) {
     const crawl=(await db.query('INSERT INTO yad2_crawls DEFAULT VALUES RETURNING id'))[0].id;
     scope=(await db.query(`UPDATE yad2_crawl_scopes SET cycle_id=$2::uuid,cycle_started_at=now(),
      backfill_started_at=COALESCE(backfill_started_at,now()),cursor_url=url,cycle_pages=0,known_pages=0 WHERE id=$1 RETURNING *`,[scope.id,crawl]))[0];
+   } else if(!scope.cycle_started_at||!scope.backfill_started_at) {
+    scope=(await db.query(`UPDATE yad2_crawl_scopes SET cycle_started_at=COALESCE(cycle_started_at,now()),backfill_started_at=COALESCE(backfill_started_at,cycle_started_at,now()) WHERE id=$1 RETURNING *`,[scope.id]))[0];
    }
    const fullInventory=scope.config?.inventory_mode==='full';
-   if(fullInventory&&(env.YAD2_SOURCE_PERMISSION_CONFIRMED!=='true'||!scope.config?.license_reference))throw Error('Full inventory requires documented source permission; collection disabled');
    const plan=collectionPlan(scope);
    const context={config:scope.config,authorized_live:fullInventory,incremental:plan.incremental,started:plan.started.toISOString(),baseline:plan.baseline.toISOString(),oldest:plan.oldest};
    const result:any={id:scope.id,phase:fullInventory?'full_inventory_cycle':plan.incremental?'incremental':'initial_backfill',completed:false,coverage:fullInventory?'observed_pages_not_market_census':'bounded_public_pages'};report.scopes.push(result);
@@ -39,9 +49,9 @@ export async function collectYad2(deps:any={}) {
    if(fullInventory&&max-report.requests>=2)report.details=(report.details??0)+await refreshInventoryDetails(db,scope,load,Math.max(1,Math.floor((max-report.requests)/2)));
    while(pages<plan.maxPages) {
     await lease.renew();
-    let page=(await db.query('SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL ORDER BY collected_at LIMIT 1',[scope.id,scope.cycle_id]))[0];
+    let page=(await db.query('SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL AND provider<>'web-search' ORDER BY collected_at LIMIT 1',[scope.id,scope.cycle_id]))[0];
     if(!page) {
-     const url=yad2Url(scope.cursor_url??scope.url,scope.market),payload=validatePage(await load(url,true));
+     const url=yad2Url(scope.cursor_url??scope.url,scope.market),payload=firstPayload??validatePage(await load(url,true));firstPayload=null;
      if(payload.next_url) {
       const next=yad2Url(payload.next_url,scope.market),a=new URL(url),b=new URL(next);a.searchParams.delete('page');b.searchParams.delete('page');
       if(a.toString()!==b.toString()||next===url)throw new Error('Unexpected source pagination');
@@ -66,7 +76,7 @@ export async function collectYad2(deps:any={}) {
      if(record.state==='awaiting_detail') {
       const detail:any=await load(record.payload.url,false);
       if(normalizeListing({url:detail.url}).id!==id)throw new Error('Detail identity mismatch');
-      await db.query(`UPDATE yad2_source_records SET payload=$3::jsonb,state='ready' WHERE market=$1 AND listing_id=$2 AND state='awaiting_detail'`,[scope.market,id,JSON.stringify({...record.payload,...detail})]);
+      await db.query(`UPDATE yad2_source_records SET payload=$3::jsonb,state='ready',provider=$4,parser_version=$5,scope_id=$6,crawl_id=$7::uuid,page_id=$8::uuid,context=$9::jsonb,reason=NULL WHERE market=$1 AND listing_id=$2 AND state='awaiting_detail'`,[scope.market,id,JSON.stringify({...record.payload,...detail}),page.provider,page.parser_version,scope.id,scope.cycle_id,page.id,JSON.stringify({...page.context,...(record.context?.discovery?{discovery:record.context.discovery}:{})})]);
      }
     }
     // Restart-safe counts use durable acquisitions, not this execution's counters.

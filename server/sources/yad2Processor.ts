@@ -8,7 +8,7 @@ export async function processYad2(deps:any={}) {
  const db=pipelineDb(deps),limit=positiveLimit(deps.limit??process.env.YAD2_PROCESS_LIMIT,500),lease=await pipelineLease(db,2);
  const report:any={ok:true,service:'processor',processed:0,filtered:0,errors:0};
  try {
-  const records=await db.query(`SELECT * FROM yad2_source_records WHERE state='ready' ORDER BY collected_at LIMIT $1`,[limit]);
+  const records=await db.query(`SELECT * FROM yad2_source_records WHERE state='ready' AND provider<>'web-search' AND COALESCE(context->>'verification_pending','false')<>'true' ORDER BY collected_at LIMIT $1`,[limit]);
   for(const record of records) {
    await lease.renew();let row:any,eligible=false,reason='outside_publication_window_or_city';
    try {

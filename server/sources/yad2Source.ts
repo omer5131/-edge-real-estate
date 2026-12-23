@@ -53,7 +53,12 @@ export function parseYad2Html(html:string,url:string,isFeed:boolean) {
   return sourceRow(item,url);
  }
  const feed=props.feed;
- if(!feed || !Array.isArray(feed.private)||!feed.pagination||!Number.isInteger(feed.pagination.totalPages))throw new Error('Missing Yad2 results feed');
+ // December 2026 live source: the ordinary listing bucket changed from private to yad2.
+ // Accept both documented/observed shapes; unknown schemas remain a hard failure.
+ const hasListingBucket=Array.isArray(feed?.private)||Array.isArray(feed?.yad2);
+ if(!feed || !hasListingBucket || !feed.pagination ||
+   !Number.isInteger(feed.pagination.totalPages) || feed.pagination.totalPages<0 ||
+   !Number.isInteger(feed.pagination.total) || feed.pagination.total<0)throw new Error('Missing or unsupported Yad2 results feed');
  const links=new Map<string,string>();
  for(const m of html.matchAll(/href=["']([^"']*\/realestate\/item\/[^"']+)["']/g)) {
   try {const item=normalizeListing({url:m[1].replaceAll('&amp;','&')});links.set(item.id,item.data.url);}catch{}
@@ -61,7 +66,10 @@ export function parseYad2Html(html:string,url:string,isFeed:boolean) {
  const rows=new Map<string,any>();
  const walk=(v:any)=>{if(!v||typeof v!=='object')return;if(v.token&&v.address&&links.has(v.token))rows.set(v.token,sourceRow(v,links.get(v.token)!));for(const value of Object.values(v))walk(value);};
  for(const [key,value]of Object.entries(feed))if(!['yad1','lookalike','pagination'].includes(key))walk(value);
+ if(feed.pagination.total>0&&rows.size===0)throw new Error('No native Yad2 listings matched actual item links');
+ if(feed.pagination.total===0&&rows.size>0)throw new Error('Inconsistent Yad2 pagination');
  const current=Number(props.initialSearchFormInputs?.page??new URL(url).searchParams.get('page')??1);
+ if(!Number.isInteger(current)||current<1)throw new Error('Invalid Yad2 current page');
  const next=new URL(url);next.searchParams.set('page',String(current+1));
  return {page_valid:true,empty_confirmed:feed.pagination.total===0,listings:[...rows.values()],next_url:current<feed.pagination.totalPages?next.toString():null};
 }
