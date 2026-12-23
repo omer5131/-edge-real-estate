@@ -49,7 +49,7 @@ export async function collectYad2(deps:any={}) {
    if(fullInventory&&max-report.requests>=2)report.details=(report.details??0)+await refreshInventoryDetails(db,scope,load,Math.max(1,Math.floor((max-report.requests)/2)));
    while(pages<plan.maxPages) {
     await lease.renew();
-    let page=(await db.query('SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL AND provider<>'web-search' ORDER BY collected_at LIMIT 1',[scope.id,scope.cycle_id]))[0];
+    let page=(await db.query("SELECT * FROM yad2_source_pages WHERE scope_id=$1 AND crawl_id=$2::uuid AND completed_at IS NULL AND provider<>'web-search' ORDER BY collected_at LIMIT 1",[scope.id,scope.cycle_id]))[0];
     if(!page) {
      const url=yad2Url(scope.cursor_url??scope.url,scope.market),payload=firstPayload??validatePage(await load(url,true));firstPayload=null;
      if(payload.next_url) {

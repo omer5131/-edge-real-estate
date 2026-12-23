@@ -39,7 +39,7 @@ export function parseYad2Html(html:string,url:string,isFeed:boolean) {
    location_precision_m:null,
    location_metadata:a.coords?.lat!=null&&a.coords?.lon!=null?{source_path:'address.coords',accuracy_basis:'conservative_default',source_coordinates:a.coords}:null,
    entry_date:d.entranceDate??null,
-   building_floors:a.house?.floors??null,condition:d.propertyCondition?.text??null,
+   building_floors:a.house?.floors??d.buildingTopFloor??null,condition:d.propertyCondition?.text??null,
    built_area_sqm:d.squareMeterBuild??null,garden_area_sqm:d.squareMeterGarden??null,
    // Retain public property metadata, excluding customer/contact data.
    property_details:item.additionalDetails??null,address_components:item.address??null,
