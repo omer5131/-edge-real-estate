@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {ArrowLeft,Plus,RefreshCw,X,ChevronLeft,Search,Bookmark} from 'lucide-react';
 import './initial-screening.css';
 import {AreaDecisionComparison} from './AreaDecisionContext';
+import SharedInvestmentLeads from './SharedInvestmentLeads';
 
 const money=(v:any)=>v==null?'לא ידוע':'₪'+Math.round(Number(v)).toLocaleString('he-IL');
 const count=(v:any)=>v==null?'—':Number(v).toLocaleString('he-IL');
@@ -51,6 +52,7 @@ export default function InvestmentHome({areas}:{areas:any[]}){
  </div>
  <div className="home-subline"><span>{s?.sale_count!=null?count(s.sale_count)+' נכסים':'מאגר נכסים'}{s?.sale_verified!=null?' · '+count(s.sale_verified)+' אומתו כפעילים':''}</span><div className="home-subline-actions"><a className="home-saved-link" href="#/opps?decision=saved&market=sale"><Bookmark size={13}/> במעקב{s?.saved!=null?' ('+count(s.saved)+')':''}</a><a className="home-saved-link" aria-label="בעדיפות שלי" href="#/opps?decision=prioritized&market=sale">בעדיפות שלי{s?.prioritized!=null?' ('+count(s.prioritized)+')':''}</a></div></div>
  {error&&<div role="alert" className="home-inline-message">{error}<button onClick={()=>setRetry(n=>n+1)}><RefreshCw size={14}/>נסה שוב</button></div>}
+ <SharedInvestmentLeads/>
  <section id="home-research" className="home-research-section">
  <div className="home-list-head"><h2>נכסים לבדיקה</h2><a href="#/opps?decision=all&market=sale">כל ההזדמנויות <ArrowLeft size={14}/></a></div>
  {busy&&!data&&<div role="status" className="home-loading"><RefreshCw size={14} className="spin"/>טוען נכסים…</div>}
