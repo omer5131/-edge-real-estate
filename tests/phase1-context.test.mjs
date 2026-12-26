@@ -86,10 +86,16 @@ test('evidence confidence is normalized to a 0-1 scale',()=>{
   assert.equal(normalizeConfidence(.88),.88);
   assert.equal(normalizeConfidence(140),1);
   const out=buildAreaIntelligenceFromRows({
-    summary:{neighborhood_id:listing.neighborhood_id,neighborhood_slug:'x',neighborhood_name:'X',city_name:'Y',transaction_count_12m:10,median_price_sqm_12m:18000,confidence_score:43.75,updated_at:'2026-10-03T00:00:00Z'},
-    cbs:null,mappings:[],renewal:{count:0},planning:{count:0},infrastructure:{count:0}
+    summary:{neighborhood_id:listing.neighborhood_id,neighborhood_slug:'x',neighborhood_name:'X',city_name:'Y',transaction_count_12m:10,median_price_sqm_12m:18000,comparison_pool:'archive',latest_deal_date:'2026-07-01',data_quality:'stale',sample_confidence:'high'},
+    cbs:{mapping_confidence:43.75,safe_for_score:false,observation_year:2022},mappings:[],renewal:{count:0},planning:{count:0},infrastructure:{count:0}
   });
-  assert.equal(out.market[0].evidence.confidence,.4375);
+  // The live historical market view exposes categorical sample_confidence, not a numeric probability.
+  assert.equal(out.market[0].evidence.confidence,null);
+  assert.equal(out.market[0].evidence.status,'provisional');
+  assert.equal(out.market[0].evidence.observedAt,'2026-07-01');
+  assert.deepEqual(out.market[0].evidence.sourceIds,['over_tax_archive']);
+  assert.equal(out.population[0].evidence.confidence,.4375);
+  assert.equal(out.population[0].evidence.status,'provisional');
 });
 
 test('three otherwise similar active listings remain provisional',()=>{
