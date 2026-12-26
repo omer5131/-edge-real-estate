@@ -39,6 +39,15 @@ export async function runPilot({city,maxItems=100,token,fetcher=fetch}){
  const rows=await res.json();if(!Array.isArray(rows)||rows.length>maxItems)throw Error('Unexpected response size or shape; stop and inspect run');
  return normalizeBatch(rows,city);
 }
+export async function stageCandidates(records,sql){
+ // Idempotent, no canonical transaction or score changes. Preserve manual decisions.
+ if(!Array.isArray(records)||records.some(r=>r.verification_state!=='candidate_unverified'||r.source!=='apify_swerve_nadlan_deals'||!/^[0-9a-f]{64}$/.test(r.source_key)))throw Error('Invalid staged candidate');
+ if(!records.length)return;
+ await sql.query(`INSERT INTO edge_apify_transaction_candidates(source_key,source_id,city,deal_date,amount_nis,area_sqm,payload)
+ SELECT x.source_key,x.source,x.city,x.deal_date::date,x.amount_nis,x.area_sqm,to_jsonb(x)
+ FROM jsonb_to_recordset($1::jsonb) AS x(source_key text,source text,city text,deal_date text,amount_nis numeric,area_sqm numeric,neighborhood text,address text,rooms numeric,floor text,property_type text,gush text,helka text,tat_helka text,latitude numeric,longitude numeric,price_sqm numeric,source_asset_id text,source_scraped_at text,attributed_upstream text,ownership_fraction numeric,verification_state text)
+ ON CONFLICT(source_key) DO UPDATE SET last_seen_at=now()`,[JSON.stringify(records)]);
+}
 async function main(){
  const city=process.argv[2]??'נתניה',mode=process.argv[3]??'--dry-run';
  const req=pilotRequest(city);
@@ -47,6 +56,8 @@ async function main(){
  let result;if(mode==='--run'){if(process.env.APIFY_APPROVE_PILOT!=='true')throw Error('Explicit pilot spending approval is required');result=await runPilot({city,token:process.env.APIFY_TOKEN})}
  else if(mode==='--import'){const file=process.argv[5];if(!file)throw Error('Provide actor dataset JSON file');result=normalizeBatch(JSON.parse(await readFile(file,'utf8')),city)}
  else throw Error('Use --dry-run, --run, or --import');
- await writeFile(output,JSON.stringify(result,null,2),{flag:'wx'}); console.log(JSON.stringify({received:result.received,accepted:result.accepted,duplicates:result.duplicates,rejected:result.rejected.length,output}));
+ await writeFile(output,JSON.stringify(result,null,2),{flag:'wx'});
+ if(process.argv.includes('--stage')){if(!process.env.DATABASE_URL)throw Error('DATABASE_URL is not configured; JSON preserved');const {neon}=await import('@neondatabase/serverless');await stageCandidates(result.records,neon(process.env.DATABASE_URL))}
+ console.log(JSON.stringify({received:result.received,accepted:result.accepted,duplicates:result.duplicates,rejected:result.rejected.length,output}));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1});
