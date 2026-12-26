@@ -11,12 +11,30 @@ export async function collectYad2(deps:any={}) {
  const report:any={ok:true,service:'collector',provider:'brightdata',requests:0,pages:0,saved:0,scopes:[]};let currentScope:string;
  async function reserve() {
   if(report.requests>=max)throw new Error('Run request budget reached');
-  await lease.renew();const date=new Date().toISOString();
+  // Every acquisition shares the same DB-backed gate with browser and research jobs.
+  while(true) {
+   await lease.renew();
+   const [gate]=await db.query("SELECT allowed,cooldown,wait_until,GREATEST(0,CEIL(EXTRACT(epoch FROM (wait_until-clock_timestamp()))*1000)) AS wait_ms FROM yad2_reserve_source_request()");
+   if(!gate)throw new Error('Yad2 pacing gate unavailable; collection stopped');
+   if(gate.allowed)break;
+   if(gate.cooldown)throw new Error('Yad2 source cooldown until '+gate.wait_until+'; collection stopped');
+   const delay=Number(gate.wait_ms);
+   if(!Number.isFinite(delay)||delay<0||delay>31000)throw new Error('Unexpected Yad2 pacing delay; collection stopped');
+   await (deps.sleep??((ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))))(Math.max(100,delay+100));
+  }
+  const date=new Date().toISOString();
   const rows=await db.query('SELECT yad2_reserve_unlocker($1,$2,$3,$4) AS allowed',[`day:${date.slice(0,10)}`,`month:${date.slice(0,7)}`,dayCap,monthCap]);
   if(!rows[0]?.allowed)throw new Error('Persistent day/month request budget reached');report.requests++;
  }
  async function load(url:string,feed:boolean) {
-  return parseYad2Html(await unlockYad2(url,config,reserve,deps.fetch??fetch),url,feed);
+  try {
+   return parseYad2Html(await unlockYad2(url,config,reserve,deps.fetch??fetch),url,feed);
+  } catch(error) {
+   if(error instanceof Error&&error.message.startsWith('Bright Data HTTP 429;')) {
+    await db.query('SELECT yad2_record_source_throttle($1::timestamptz)',[(error as Error & {retryAfter?:string}).retryAfter??null]);
+   }
+   throw error;
+  }
  }
  try {
   const scopes=await db.query(`SELECT * FROM yad2_crawl_scopes WHERE enabled ORDER BY collector_attempted_at NULLS FIRST,id`);

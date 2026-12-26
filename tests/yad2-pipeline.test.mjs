@@ -14,10 +14,10 @@ const feed=(items,pages=1,page=1)=>items.map(i=>'<a href="/realestate/item/coast
 const detail=i=>html({dehydratedState:{queries:[{queryKey:['item',i.token],state:{data:i}}]}});
 async function setup() {
  const db=new PGlite();
- for(const file of ['011_yad2_scrapingbee.sql','013_yad2_publication_cache.sql','014_yad2_incremental.sql','015_yad2_staging.sql'])await db.exec(fs.readFileSync('db/'+file,'utf8'));
+ for(const file of ['011_yad2_scrapingbee.sql','013_yad2_publication_cache.sql','014_yad2_incremental.sql','015_yad2_staging.sql','016_yad2_request_pacing.sql'])await db.exec(fs.readFileSync('db/'+file,'utf8'));
  await db.exec("UPDATE yad2_crawl_scopes SET enabled=(id='israel-rent'),config='{\"city_names\":[\"חיפה\"],\"published_within_days\":30,\"max_pages\":1}'");
  return {db,deps:{
-  env,queryDatabase:async(text,params)=>(await db.query(text,params)).rows,
+  env,sleep:async()=>{await db.exec("UPDATE yad2_request_pacing SET next_allowed_at=clock_timestamp()-interval '1 second' WHERE gate='yad2'");},queryDatabase:async(text,params)=>(await db.query(text,params)).rows,
   databaseTransaction:async queries=>db.transaction(async tx=>{const results=[];for(const q of queries)results.push((await tx.query(q.text,q.params)).rows);return results;}),
   projectLegacy:async()=>{}
  }};
@@ -124,5 +124,24 @@ test('search discovery is never processed until a verified detail replaces its e
   assert.equal(record.state,'ready');assert.equal(record.provider,'brightdata');assert.equal(record.context.verification_pending,undefined);assert.equal(record.context.discovery.origin,'search');assert.ok(record.context.baseline);
   await processYad2(deps);
   assert.equal((await db.query("SELECT listing_id FROM yad2_dataset")).rows[0].listing_id,'search1');
+ }finally{await db.close();}
+});
+
+ test('shared Yad2 gate admits one request, blocks immediate repeat, and persists throttle',async()=>{
+ const {db,deps}=await setup();try{
+  const [first]=(await db.query("SELECT * FROM yad2_reserve_source_request('test:pacing')")).rows;
+  assert.equal(first.allowed,true);
+  const [second]=(await db.query("SELECT * FROM yad2_reserve_source_request('test:pacing')")).rows;
+  assert.equal(second.allowed,false);assert.equal(second.cooldown,false);
+  await db.query("SELECT yad2_record_source_throttle(now()+interval '45 minutes','test:pacing')");
+  const [third]=(await db.query("SELECT * FROM yad2_reserve_source_request('test:pacing')")).rows;
+  assert.equal(third.allowed,false);assert.equal(third.cooldown,true);
+  let calls=0;
+  const opts={...deps,fetch:async()=>{calls++;return new Response('limited',{status:429,headers:{'Retry-After':'2700'}});}};
+  assert.equal((await collectYad2(opts)).ok,false);
+  assert.match((await collectYad2(opts)).error,/cooldown/);
+  assert.equal(calls,1);
+  const [state]=(await db.query("SELECT cooldown_until>now()+interval '44 minutes' AS honored FROM yad2_request_pacing WHERE gate='yad2'")).rows;
+  assert.equal(state.honored,true);
  }finally{await db.close();}
 });
