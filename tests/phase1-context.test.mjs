@@ -146,3 +146,30 @@ test('processed rental details complement discovery without promoting verified e
   assert.equal(row.rent_pool,'discovery_asking');assert.equal(row.rent_sample_count,5);assert.equal(Number(row.median_rent),4000);assert.equal(row.latest_observation,null);assert.ok(row.examples.some(x=>x.id==='good'));assert.ok(row.examples.every(x=>x.verified_live===false));
  } finally {await db.close();}
 });
+
+
+test('old but recently detail-observed ads remain discovery evidence; stale or wrong-city rows do not',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readFile}=await import('node:fs/promises');
+ const sql=await readFile(new URL('../db/20261226_inventory_observed_research.sql',import.meta.url),'utf8');
+ const guard=sql.match(/WHERE (\(d\.state = 'awaiting_detail'::text OR .*?\)\)\) AND) \(d\.scope_id/s)?.[1];
+ // Exercise exactly the SQL predicate in the migration, without replaying the whole scoring schema.
+ const begin=sql.indexOf("WHERE (d.state = 'awaiting_detail'::text OR");
+ const end=sql.indexOf(' AND (d.scope_id',begin);
+ assert.ok(begin>=0&&end>begin);
+ const predicate=sql.slice(begin+6,end);
+ const db=new PGlite();
+ try{
+  await db.exec(`CREATE TABLE fixture(id text,state text,provider text,context jsonb,payload jsonb,reason text,collected_at timestamptz);
+  INSERT INTO fixture VALUES
+ ('old','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('wrong-city','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"חיפה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('stale','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()-interval '31 days'),
+ ('search','filtered','web-search','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('pending','awaiting_detail','web-search','{}','{}',NULL,now()),
+ ('invalid','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','invalid_source_record',now());`);
+  const {rows}=await db.query('SELECT d.id FROM fixture d JOIN fixture r USING(id) WHERE '+predicate+' ORDER BY d.id');
+  assert.deepEqual(rows.map(r=>r.id),['old','pending']);
+  assert.ok(sql.includes("false AS verified_live"));
+ }finally{await db.close()}
+});
