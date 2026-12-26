@@ -60,8 +60,10 @@ jobs:
 
       - name: Browser smoke (isolated fixtures)
         run: |
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
+          # Install the browser harness separately, without re-resolving application dependencies.
+          npm install --prefix "$RUNNER_TEMP/edge-browser" --no-save --package-lock=false playwright@1.51.1
+          ln -s "$RUNNER_TEMP/edge-browser/node_modules/playwright" node_modules/playwright
+          "$RUNNER_TEMP/edge-browser/node_modules/.bin/playwright" install --with-deps chromium
           npm run preview -- --port 4173 > /tmp/edge-preview.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node tests/research-browser-smoke.mjs
