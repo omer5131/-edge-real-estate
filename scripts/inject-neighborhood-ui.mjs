@@ -193,6 +193,8 @@ if(!researchUnified.includes('<InitialScreening research/>'))throw Error('Unifie
 fs.writeFileSync(edgePath,researchUnified);
 
 fs.copyFileSync('ui/InvestmentHome.tsx','src/components/InvestmentHome.tsx');
+fs.copyFileSync('ui/SharedInvestmentLeads.tsx','src/components/SharedInvestmentLeads.tsx');
+fs.copyFileSync('ui/SharedGeoContext.tsx','src/components/SharedGeoContext.tsx');
 fs.copyFileSync('ui/AreaDecisionContext.tsx','src/components/AreaDecisionContext.tsx');
 let homeShell=fs.readFileSync(edgePath,'utf8');
 if(!homeShell.includes("import InvestmentHome from"))homeShell="import InvestmentHome from './components/InvestmentHome';\n"+homeShell;
