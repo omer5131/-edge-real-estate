@@ -1,7 +1,7 @@
 import type { VercelRequest,VercelResponse } from '@vercel/node';
 import { sql,queryDatabase } from '../server/db.js';
 import {createDealForListing,deleteNote,getDealBundle,listDeals,saveNote,saveScenario,setDealStage,setOffer,updateDueDiligence,updateNextAction,saveTask,createDdItem} from '../server/dealWorkflow.js';
-import {CANDIDATE_SCREENING_QUERY} from '../server/candidateScreening.js';
+import {CANDIDATE_SCREENING_QUERY,CANDIDATE_OBSERVED_SCREENING_QUERY} from '../server/candidateScreening.js';
 import {readAreaDecision,buildCandidateDecision} from '../server/investmentDecision.js';
 import {readCandidateSections} from '../server/candidateResearchProgress.js';
 import {ingestExternalListing,recentExternalIntakes} from '../server/externalListingIngestion.js';
@@ -103,7 +103,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
  }
  if(mode==='focused_research'){
   try{
-   const result=await queryDatabase("WITH focused AS MATERIALIZED (SELECT * FROM edge_focused_research_v1), inventory AS MATERIALIZED (SELECT s.market,s.listing_id,s.initial_score,s.screening_decision,s.verified_live,w.review_state FROM edge_listing_screening_v1 s LEFT JOIN edge_candidate_workbench w USING(market,listing_id) WHERE s.market='sale' AND w.review_state IS DISTINCT FROM 'rejected'), page AS (SELECT * FROM focused ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id LIMIT 20) SELECT (SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id),'[]'::jsonb) FROM page) rows,(SELECT jsonb_build_object('total',count(*),'verified',count(*) FILTER(WHERE verified_live),'address_matches',count(*) FILTER(WHERE renewal_matches>0)) FROM focused) || (SELECT jsonb_build_object('sale_count',count(*),'unassessed',count(*) FILTER(WHERE initial_score IS NULL),'priority_count',count(*) FILTER(WHERE screening_decision IN ('review_priority_verified','review_priority_unverified')),'saved',count(*) FILTER(WHERE review_state IN ('watching','researching')),'prioritized',count(*) FILTER(WHERE review_state='researching'),'sale_verified',count(*) FILTER(WHERE verified_live)) FROM inventory) summary");
+   const result=await queryDatabase("WITH focused AS MATERIALIZED (SELECT f.*,o.public_observation_state,o.public_detail_at,o.public_feed_at FROM edge_focused_research_v1 f LEFT JOIN edge_yad2_public_observation_v1 o USING(market,listing_id)), inventory AS MATERIALIZED (SELECT s.market,s.listing_id,s.initial_score,s.screening_decision,s.verified_live,w.review_state,o.public_observation_state FROM edge_listing_screening_v1 s LEFT JOIN edge_candidate_workbench w USING(market,listing_id) LEFT JOIN edge_yad2_public_observation_v1 o USING(market,listing_id) WHERE s.market='sale' AND w.review_state IS DISTINCT FROM 'rejected'), page AS (SELECT * FROM focused ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id LIMIT 20) SELECT (SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY research_tier,verified_live DESC,discount_pct DESC NULLS LAST,comp_count DESC,listing_id),'[]'::jsonb) FROM page) rows,(SELECT jsonb_build_object('total',count(*),'verified',count(*) FILTER(WHERE verified_live),'address_matches',count(*) FILTER(WHERE renewal_matches>0)) FROM focused) || (SELECT jsonb_build_object('sale_count',count(*),'unassessed',count(*) FILTER(WHERE initial_score IS NULL),'priority_count',count(*) FILTER(WHERE screening_decision IN ('review_priority_verified','review_priority_unverified')),'saved',count(*) FILTER(WHERE review_state IN ('watching','researching')),'prioritized',count(*) FILTER(WHERE review_state='researching'),'sale_verified',count(*) FILTER(WHERE verified_live),'sale_observed',count(*) FILTER(WHERE public_observation_state IN ('public_detail_recent','public_feed_recent'))) FROM inventory) summary");
    res.setHeader('Cache-Control','no-store');return res.json(result[0]);
   }catch{return res.status(503).json({error:'focused_research_unavailable'});}
  }
@@ -121,6 +121,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    if(!rows.length)return res.status(404).json({error:'candidate_not_found'});
    const row=rows[0];
    const {rows:sections,unavailableSections}=await readCandidateSections({
+    publicObservation:()=>queryDatabase('SELECT public_observation_state,public_detail_at,public_feed_at,public_source_url,public_observed_price FROM edge_yad2_public_observation_v1 WHERE market=$1 AND listing_id=$2',[market,id]),
     areaDecision:()=>row.neighborhood_id?readAreaDecision(queryDatabase,row.neighborhood_id):Promise.resolve([]),
     area:()=>row.neighborhood_id?queryDatabase("SELECT m.*,i.sale_discovered,i.rent_discovered,i.sale_verified,i.rent_verified,i.indicative_discovered_rent,i.indicative_rent_sample,i.latest_rent_retrieval FROM edge_research_area_metrics_v1 m JOIN edge_research_area_inventory_v1 i USING(neighborhood_id) WHERE m.neighborhood_id=$1",[row.neighborhood_id]):Promise.resolve([]),
     rent:()=>market==='sale'?queryDatabase('SELECT * FROM edge_candidate_rent_context_v1 WHERE listing_id=$1',[id]):Promise.resolve([]),
@@ -133,7 +134,8 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
     assessmentHistory:()=>queryDatabase('SELECT captured_at,state FROM edge_candidate_assessment_history WHERE market=$1 AND listing_id=$2 ORDER BY id DESC LIMIT 12',[market,id]),
     marketResearch:()=>market==='sale'?queryDatabase(`SELECT (SELECT to_jsonb(h) FROM edge_candidate_market_evidence_v1 h WHERE market=$1 AND listing_id=$2) AS market_evidence,(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.grade,l.gush,l.helka),'[]'::jsonb) FROM edge_candidate_parcel_links_v1 l WHERE market=$1 AND listing_id=$2) AS parcel_links,(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.deal_date DESC),'[]'::jsonb) FROM (SELECT * FROM edge_candidate_parcel_sales_v1 WHERE market=$1 AND listing_id=$2 ORDER BY deal_date DESC LIMIT 40)p) AS parcel_sales`,[market,id]):Promise.resolve([])
    });
-   const {area,rent,tasks,geography,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch,areaDecision}=sections;
+   const {area,rent,tasks,geography,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch,areaDecision,publicObservation}=sections;
+   Object.assign(row,publicObservation[0]||{});
    res.setHeader('Cache-Control','no-store');return res.json({row,area:area[0]||null,rent:rent[0]||null,tasks,geography:geography[0]||null,renewal,researchEvidence,researchWork,reviewedFacts,assessmentHistory,marketResearch:marketResearch[0]||null,areaDecision:areaDecision[0]||null,decisionBrief:market==='sale'?buildCandidateDecision(row,areaDecision[0],marketResearch[0],rent[0],renewal,researchEvidence,unavailableSections):null,unavailableSections});
   }catch{return res.status(503).json({error:'candidate_detail_unavailable'});}
  }
@@ -141,10 +143,12 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   try{
    const market=String(req.query.market||'sale'),decision=String(req.query.decision||'priority'),city=String(req.query.city||''),search=String(req.query.q||'').trim().slice(0,150),area=String(req.query.neighborhoodId||''),maxPrice=n(req.query.maxPrice),minYield=n(req.query.minYield),focusOnly=String(req.query.focusOnly)==='true';
    if((req.query.maxPrice!=null&&(maxPrice==null||maxPrice<0||maxPrice>50000000))||(req.query.minYield!=null&&(minYield==null||minYield<0||minYield>50)))return res.status(400).json({error:'invalid_investor_filter'});
-   if(!['sale','rent','all'].includes(market)||!['priority','scored','all','verified','insufficient','saved','prioritized','rejected'].includes(decision))return res.status(400).json({error:'invalid_screening_filter'});
+   if(!['sale','rent','all'].includes(market)||!['priority','scored','all','verified','observed','insufficient','saved','prioritized','rejected'].includes(decision))return res.status(400).json({error:'invalid_screening_filter'});
    const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50)),offset=Math.max(0,Number(req.query.offset)||0);
    if(!Number.isInteger(limit)||!Number.isInteger(offset))return res.status(400).json({error:'invalid_pagination'});
-   const rows=await queryDatabase(CANDIDATE_SCREENING_QUERY,[market,city,decision,limit,offset,search,area,maxPrice,minYield,focusOnly]);
+   const params=[market,city,decision,limit,offset,search,area,maxPrice,minYield,focusOnly];
+   // A missing additive evidence migration must not break the existing research view.
+   let rows;try{rows=await queryDatabase(CANDIDATE_OBSERVED_SCREENING_QUERY,params);}catch(error){if(decision==='observed')throw error;rows=await queryDatabase(CANDIDATE_SCREENING_QUERY,params);rows[0].public_observation_unavailable=true;}
    res.setHeader('Cache-Control','no-store');
    return res.json({...rows[0],limit,offset,model_version:'edge-screen-v1.0',coverage:'screening_not_live_inventory'});
   }catch(e){return res.status(503).json({error:'screening_unavailable'});}
