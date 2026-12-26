@@ -2,6 +2,8 @@ import {useEffect,useState} from 'react';
 import {ArrowLeft,Plus,RefreshCw,X,ChevronLeft,Search,Bookmark} from 'lucide-react';
 import './initial-screening.css';
 import {AreaDecisionComparison} from './AreaDecisionContext';
+import SharedInvestmentLeads from './SharedInvestmentLeads';
+import {readInvestorProfile} from './InvestorPreferences';
 
 const money=(v:any)=>v==null?'לא ידוע':'₪'+Math.round(Number(v)).toLocaleString('he-IL');
 const count=(v:any)=>v==null?'—':Number(v).toLocaleString('he-IL');
@@ -38,6 +40,7 @@ function CandidateRow({r}:{r:any}){
  <div className="home-property-evidence"><span>{count(r.comp_count??0)} עסקאות להשוואה{r.latest_comp_date?' · '+shortDate(r.latest_comp_date):''}</span><span>{next[r.research_next_step]||'השלמת מידע'}</span></div></a></article>
 }
 export default function InvestmentHome({areas}:{areas:any[]}){
+ const [sharedMode,setSharedMode]=useState(()=>{const p=readInvestorProfile();return Boolean(p.budget||p.equity||p.minYield||p.focusOnly||p.requireVerified)});
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[busy,setBusy]=useState(true),[adding,setAdding]=useState(false),[expanded,setExpanded]=useState(false);
  useEffect(()=>{const ac=new AbortController();setBusy(true);setError('');fetch('/api/opportunities?mode=focused_research',{cache:'no-store',signal:ac.signal}).then(async r=>{const j=await r.json();if(!r.ok||!Array.isArray(j.rows))throw Error('לא ניתן לטעון נכסים');if(!ac.signal.aborted)setData(j)}).catch(e=>{if(!ac.signal.aborted)setError(e.message)}).finally(()=>{if(!ac.signal.aborted)setBusy(false)});return()=>ac.abort()},[retry]);
  const s=data?.summary,rows=data?.rows||[],visible=expanded?rows:rows.slice(0,4);
@@ -53,10 +56,13 @@ export default function InvestmentHome({areas}:{areas:any[]}){
  {error&&<div role="alert" className="home-inline-message">{error}<button onClick={()=>setRetry(n=>n+1)}><RefreshCw size={14}/>נסה שוב</button></div>}
  <section id="home-research" className="home-research-section">
  <div className="home-list-head"><h2>נכסים לבדיקה</h2><a href="#/opps?decision=all&market=sale">כל ההזדמנויות <ArrowLeft size={14}/></a></div>
+ <div className="home-research-tabs"><button type="button" aria-pressed={!sharedMode} onClick={()=>setSharedMode(false)}>מחקר ממוקד</button><button type="button" aria-pressed={sharedMode} onClick={()=>setSharedMode(true)}>התאמה לפרופיל</button></div>
+ {sharedMode?<SharedInvestmentLeads/>:<>
  {busy&&!data&&<div role="status" className="home-loading"><RefreshCw size={14} className="spin"/>טוען נכסים…</div>}
  {data&&!rows.length&&<p className="home-inline-message">אין כרגע נכסים בתור המחקר.</p>}
  <div className="home-property-list">{visible.map((r:any)=><CandidateRow key={r.market+':'+r.listing_id} r={r}/>)}</div>
  {rows.length>4&&<button className="home-show-more" onClick={()=>setExpanded(x=>!x)}>{expanded?'הצג פחות':'הצג עוד '+count(rows.length-4)+' נכסים'}<ChevronLeft size={14}/></button>}
+ </>}
  </section>
  {areas.length>0&&<section className="home-areas-section"><div className="home-list-head"><h2>אזורי מיקוד</h2><a href="#/areas">מחקר אזורי <ArrowLeft size={14}/></a></div><div className="home-area-table"><div className="home-area-labels"><span>שכונה</span><span>חציון למ״ר</span><span>עסקאות בשנה</span></div>{areas.map(a=><a key={a.id} href={'#/areas?neighborhoodId='+encodeURIComponent(a.id)} className="home-area-row"><div><strong>{a.name}</strong><small>{a.city}</small></div><div><strong>{money(a.avg_price_sqm)}</strong><small>{a.latest_deal_date?'עד '+shortDate(a.latest_deal_date):'מועד לא ידוע'}</small></div><span>{count(a.transactions_12m)}</span></a>)}</div><AreaDecisionComparison/></section>}
  <div className="home-secondary-links"><a href="#/research?decision=all&market=sale"><Search size={16}/>חיפוש לפי נכס</a><a href="#/renewal">פרויקטי התחדשות<ArrowLeft size={14}/></a></div>
