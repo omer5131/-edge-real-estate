@@ -128,3 +128,48 @@ test('source URL provenance distinguishes item from search pages',()=>{
   assert.equal(classifySourceUrl('https://www.yad2.co.il/realestate/forsale?city=4000'),'search');
   assert.equal(classifySourceUrl(null),'unknown');
 });
+
+
+// Regression: collected detail evidence is useful as an asking observation, not a live/closed rent.
+test('processed rental details complement discovery without promoting verified evidence',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readFile}=await import('node:fs/promises');
+ const db=new PGlite();
+ try {
+  await db.exec(`CREATE TABLE edge_listing_screening_v1(market text,listing_id text,neighborhood_id text,area_sqm numeric,rooms numeric,price numeric,url text,source_url_kind text,verified_live boolean,inventory_state text,property_fields jsonb,collected_at timestamptz,source_observed_at timestamptz);
+  CREATE TABLE yad2_source_records(market text,listing_id text,state text,provider text,context jsonb,payload jsonb,collected_at timestamptz);
+  INSERT INTO edge_listing_screening_v1 VALUES ('sale','sale','n',70,3,1600000,'https://example.test/s','item',false,'discovery','{"property_type":"דירה"}',now(),NULL);
+  INSERT INTO edge_listing_screening_v1 SELECT 'rent',id,'n',70,3,4000,'https://example.test/'||id,'item',false,kind,'{"property_type":"דירה"}',now(),NULL FROM (VALUES ('d1','discovery'),('d2','discovery'),('d3','discovery'),('d4','discovery'),('good','processed'),('old','processed'),('bad-price','processed'),('pending','processed'),('search','processed'),('wrong-price','processed')) t(id,kind);
+  INSERT INTO yad2_source_records SELECT 'rent',id,'processed',provider,ctx::jsonb,pay::jsonb,now()-age*interval '1 day' FROM (VALUES ('good','agent-browser','{"detail_verified":true,"verification_pending":false}','{"price":4000}',0),('old','agent-browser','{"detail_verified":true}','{"price":4000}',31),('bad-price','agent-browser','{"detail_verified":true}','{"price":"bad"}',0),('pending','agent-browser','{"detail_verified":true,"verification_pending":true}','{"price":4000}',0),('search','web-search','{"detail_verified":true}','{"price":4000}',0),('wrong-price','agent-browser','{"detail_verified":true}','{"price":5000}',0)) t(id,provider,ctx,pay,age);`);
+  await db.exec(await readFile(new URL('../db/20261226_rent_processed_evidence.sql',import.meta.url),'utf8'));
+  const {rows:[row]}=await db.query("SELECT rent_pool,rent_sample_count,median_rent,latest_observation,examples FROM edge_candidate_rent_context_v1 WHERE listing_id='sale'");
+  assert.equal(row.rent_pool,'discovery_asking');assert.equal(row.rent_sample_count,5);assert.equal(Number(row.median_rent),4000);assert.equal(row.latest_observation,null);assert.ok(row.examples.some(x=>x.id==='good'));assert.ok(row.examples.every(x=>x.verified_live===false));
+ } finally {await db.close();}
+});
+
+
+test('old but recently detail-observed ads remain discovery evidence; stale or wrong-city rows do not',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readFile}=await import('node:fs/promises');
+ const sql=await readFile(new URL('../db/20261226_inventory_observed_research.sql',import.meta.url),'utf8');
+ const guard=sql.match(/WHERE (\(d\.state = 'awaiting_detail'::text OR .*?\)\)\) AND) \(d\.scope_id/s)?.[1];
+ // Exercise exactly the SQL predicate in the migration, without replaying the whole scoring schema.
+ const begin=sql.indexOf("WHERE (d.state = 'awaiting_detail'::text OR");
+ const end=sql.indexOf(' AND (d.scope_id',begin);
+ assert.ok(begin>=0&&end>begin);
+ const predicate=sql.slice(begin+6,end);
+ const db=new PGlite();
+ try{
+  await db.exec(`CREATE TABLE fixture(id text,state text,provider text,context jsonb,payload jsonb,reason text,collected_at timestamptz);
+  INSERT INTO fixture VALUES
+ ('old','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('wrong-city','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"חיפה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('stale','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()-interval '31 days'),
+ ('search','filtered','web-search','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','outside_publication_window_or_city',now()),
+ ('pending','awaiting_detail','web-search','{}','{}',NULL,now()),
+ ('invalid','filtered','agent-browser','{"detail_verified":true,"oldest":"2026-11-26","config":{"city_names":["נתניה"]}}','{"city":"נתניה","published_at":"2026-11-01"}','invalid_source_record',now());`);
+  const {rows}=await db.query('SELECT d.id FROM fixture d JOIN fixture r USING(id) WHERE '+predicate+' ORDER BY d.id');
+  assert.deepEqual(rows.map(r=>r.id),['old','pending']);
+  assert.ok(sql.includes("false AS verified_live"));
+ }finally{await db.close()}
+});
