@@ -27,6 +27,7 @@ else {
  const sql=neon(direct.toString());
  const files=['011_yad2_scrapingbee.sql','012_yad2_focused_scopes.sql','013_yad2_publication_cache.sql','014_yad2_incremental.sql'];
  if(process.env.YAD2_APPLY_STAGING_MIGRATION==='true')files.push('015_yad2_staging.sql');
+ files.push('016_yad2_request_pacing.sql');
  const text=files.map(file=>fs.readFileSync(new URL('../db/'+file,import.meta.url),'utf8')).join('\n');
  await sql.transaction(migrationStatements(text).map(s=>sql.query(s)));
  console.log('Yad2 dataset and change history schema ready.');

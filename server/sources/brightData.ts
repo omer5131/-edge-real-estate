@@ -13,7 +13,17 @@ export async function unlockYad2(url:string,config:ReturnType<typeof unlockerCon
    body:JSON.stringify({zone:config.zone,url:target,format:'raw'}),redirect:'error',signal:AbortSignal.timeout(90000)
   });
  }catch{throw new Error('Bright Data transport failed; request was not retried');}
- if(!response.ok)throw new Error(`Bright Data HTTP ${response.status}; collection stopped`);
+ if(!response.ok) {
+  const error:Error & {retryAfter?:string}=new Error(`Bright Data HTTP ${response.status}; collection stopped`);
+  if(response.status===429) {
+   const value=response.headers.get('Retry-After');
+   if(value) {
+    const t=/^\d+$/.test(value)?Date.now()+Number(value)*1000:Date.parse(value);
+    if(Number.isFinite(t)&&t>=0&&t<=8640000000000000)error.retryAfter=new Date(t).toISOString();
+   }
+  }
+  throw error;
+ }
  const html=await response.text();
  if(!html.trim()||html.length>10000000)throw new Error('Bright Data returned an empty or oversized page');
  return html;
